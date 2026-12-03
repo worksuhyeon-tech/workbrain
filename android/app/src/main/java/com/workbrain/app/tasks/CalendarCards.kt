@@ -61,7 +61,7 @@ import java.time.OffsetDateTime
  * WB가 넣은 일정은 서버가 빼고 할 일 줄 캘린더 아이콘으로 보여 준다(결정 ②)
  */
 
-private sealed interface EventsState {
+internal sealed interface EventsState {
     data object Loading : EventsState
     data class Ok(val events: List<CalEvent>) : EventsState
     data object Fail : EventsState
@@ -73,7 +73,7 @@ private sealed interface EventsState {
  * 연결돼 있을 때만 부른다(끊김·연결 안 함이면 카드가 알아서 문구를 보인다)
  */
 @Composable
-private fun rememberEvents(from: LocalDate, days: Int, enabled: Boolean, refreshKey: Int): Pair<EventsState, () -> Unit> {
+internal fun rememberEvents(from: LocalDate, days: Int, enabled: Boolean, refreshKey: Int): Pair<EventsState, () -> Unit> {
     var retries by remember { mutableIntStateOf(0) }
     // 처음 그릴 때는 5분 기억을 쓰고, 끌어 새로고침·다시 시도부터 바로 부른다
     val firstKey = remember { refreshKey }
@@ -91,7 +91,7 @@ private fun rememberEvents(from: LocalDate, days: Int, enabled: Boolean, refresh
 
 /** '지금' 강조·지난 일정 접기가 시간 따라 바뀌게 1분마다 다시 그린다 */
 @Composable
-private fun rememberNow(): Instant {
+internal fun rememberNow(): Instant {
     var now by remember { mutableStateOf(Instant.now()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -103,7 +103,7 @@ private fun rememberNow(): Instant {
 }
 
 /** 기기 캘린더 앱을 그 시각으로 연다. 캘린더 앱이 없으면 Google 캘린더 웹 */
-private fun openCalendarAt(context: Context, at: Instant) {
+internal fun openCalendarAt(context: Context, at: Instant) {
     val app = Intent(Intent.ACTION_VIEW, Uri.parse("content://com.android.calendar/time/${at.toEpochMilli()}"))
     try {
         context.startActivity(app)
@@ -112,13 +112,16 @@ private fun openCalendarAt(context: Context, at: Instant) {
     }
 }
 
-private fun eventStart(e: CalEvent): Instant =
+internal fun eventStart(e: CalEvent): Instant =
     if (e.allDay) runCatching { LocalDate.parse(e.start).atStartOfDay(SEOUL).toInstant() }.getOrDefault(Instant.now())
     else runCatching { OffsetDateTime.parse(e.start).toInstant() }.getOrDefault(Instant.now())
 
-/** 목업 .ev-row: 시각 칸(58) · 제목 · ● 지금 */
+/**
+ * 목업 .ev-row: 시각 칸(58) · 제목 · ● 지금 또는 브리핑 표시(DEC-114).
+ * onTap이 있으면(오늘 카드의 회의) 누르면 브리핑 서랍, 없으면 기기 캘린더 앱
+ */
 @Composable
-private fun EventRow(line: EventLine) {
+private fun EventRow(line: EventLine, tag: EventTag? = null, onTap: (() -> Unit)? = null) {
     val context = LocalContext.current
     val (start, end) = eventTimes(line.e)
     val past = line.tone == EventTone.PAST
@@ -130,7 +133,7 @@ private fun EventRow(line: EventLine) {
             .heightIn(min = 44.dp)
             .height(IntrinsicSize.Min)
             .background(if (now) Wb.colors.primary.copy(alpha = 0.08f) else Wb.colors.card)
-            .clickable(onClickLabel = "캘린더에서 열기") { openCalendarAt(context, eventStart(line.e)) }
+            .clickable(onClickLabel = if (onTap != null) "브리핑 보기" else "캘린더에서 열기") { onTap?.invoke() ?: openCalendarAt(context, eventStart(line.e)) }
             .padding(end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -151,6 +154,7 @@ private fun EventRow(line: EventLine) {
             }
         }
         if (now) Text("● 지금", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Wb.colors.primary, modifier = Modifier.padding(start = 8.dp))
+        else tag?.let { EventTagPill(it) }
     }
 }
 
@@ -248,17 +252,34 @@ private fun StateMsg(state: EventsState, retry: () -> Unit, onReconnect: () -> U
     }
 }
 
+/** 오늘 일정 읽기 결과 — 오늘 일정 카드와 회의 전 브리핑(DEC-114)이 같이 쓴다(한 번만 부르게) */
+class TodayEvents internal constructor(internal val state: EventsState, internal val retry: () -> Unit) {
+    /** 읽었으면 오늘 일정, 아직·실패면 빈 목록 */
+    val events: List<CalEvent> get() = (state as? EventsState.Ok)?.events.orEmpty()
+}
+
+/** refreshKey: 끌어 새로고침할 때 바꿔 5분 기억 없이 바로 다시 부른다 */
+@Composable
+fun rememberTodayEvents(refreshKey: Int): TodayEvents {
+    val cal by CalendarStore.state.collectAsStateWithLifecycle()
+    val (state, retry) = rememberEvents(LocalDate.now(SEOUL), 1, cal.status == CalendarStatus.ON, refreshKey)
+    return TodayEvents(state, retry)
+}
+
 /**
- * 오늘 탭 '오늘 일정': 종일 → 지난 일정(접힘) → ● 지금 → 남은 일정 3개 + '일정 N개 더'.
- * refreshKey: 끌어 새로고침할 때 바꿔 바로 다시 부른다. onReconnect: 끊겼을 때 [다시 연결](더보기로)
+ * 오늘 탭 '오늘 일정': 종일 → 지난 일정(접힘) → ● 지금 → 남은 일정 3개 + '일정 N개 더'. onReconnect: 끊겼을 때 [다시 연결](더보기로).
+ * 회의(시각 있는 일정) 줄을 누르면 onMeeting(브리핑 서랍), tagOf는 줄 오른쪽 '브리핑'·'프로젝트?' 표시(DEC-114)
  */
 @Composable
-fun TodayEventsCard(refreshKey: Int, onReconnect: () -> Unit, modifier: Modifier = Modifier) {
+fun TodayEventsCard(
+    today: TodayEvents, onReconnect: () -> Unit, onMeeting: (CalEvent) -> Unit, tagOf: (CalEvent) -> EventTag?,
+    modifier: Modifier = Modifier,
+) {
     val cal by CalendarStore.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val today = LocalDate.now(SEOUL)
     val now = rememberNow()
-    val (state, retry) = rememberEvents(today, 1, cal.status == CalendarStatus.ON, refreshKey)
+    val state = today.state
+    val retry = today.retry
     var pastOpen by rememberSaveable { mutableStateOf(false) }
     var moreOpen by rememberSaveable { mutableStateOf(false) }
     if (cal.status != CalendarStatus.ON && cal.status != CalendarStatus.BROKEN) return
@@ -273,12 +294,14 @@ fun TodayEventsCard(refreshKey: Int, onReconnect: () -> Unit, modifier: Modifier
                 events.isEmpty() -> MsgRow("오늘 일정 없음")
                 else -> {
                     val r = todayLines(events, now, moreOpen)
+                    // 종일 일정은 회의로 보지 않아 예전처럼 캘린더 앱을 연다
+                    val meetingRow: @Composable (EventLine) -> Unit = { line -> EventRow(line, tagOf(line.e)) { onMeeting(line.e) } }
                     r.allDay.forEach { EventRow(it) }
                     if (r.past.isNotEmpty()) {
                         FoldRow("지난 일정 ${r.past.size} ${if (pastOpen) "⌃" else "⌄"}") { pastOpen = !pastOpen }
-                        if (pastOpen) r.past.forEach { EventRow(it) }
+                        if (pastOpen) r.past.forEach { meetingRow(it) }
                     }
-                    r.rest.forEach { EventRow(it) }
+                    r.rest.forEach { meetingRow(it) }
                     if (r.hidden > 0 || moreOpen) FoldRow(if (moreOpen) "접기 ⌃" else "일정 ${r.hidden}개 더 ⌄") { moreOpen = !moreOpen }
                 }
             }

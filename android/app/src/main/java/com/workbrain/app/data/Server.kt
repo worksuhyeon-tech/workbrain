@@ -2,6 +2,8 @@ package com.workbrain.app.data
 
 import com.workbrain.app.Supa
 import com.workbrain.app.record.TranscriptText
+import com.workbrain.app.tasks.ApprovedNotes
+import com.workbrain.app.tasks.BriefMemory
 import com.workbrain.app.tasks.CalEvent
 import com.workbrain.app.tasks.CalendarError
 import com.workbrain.app.tasks.CalendarStatus
@@ -964,6 +966,36 @@ object Server {
             put("delete_event", deleteEvent)
         })
     }
+
+    // ── 회의 전 브리핑(DEC-114, Design §3.22, 0046): 같은 제목 회의 → 프로젝트 기억과 승인한 회의록의 결정·안 정한 것 ──
+
+    /** 기억 전부: 다듬은 일정 제목의 해시 → 고른 곳(둘 다 null = 브리핑 안 보기) */
+    suspend fun briefMemory(): Map<String, BriefMemory> =
+        db.from("meeting_brief_memory").select(Columns.list("title_hash", "project_id", "area_id"))
+            .decodeList<BriefMemoryRow>().associate { it.titleHash to BriefMemory(it.projectId, it.areaId) }
+
+    /** 같은 제목 회의에 기억(덮어쓰기). 프로젝트·반복실행이 둘 다 null이면 '브리핑 안 보기' */
+    suspend fun saveBriefMemory(titleHash: String, memory: BriefMemory) {
+        db.from("meeting_brief_memory").upsert(buildJsonObject {
+            put("owner_id", uid())
+            put("title_hash", titleHash)
+            put("project_id", memory.projectId)
+            put("area_id", memory.areaId)
+        }) { onConflict = "owner_id,title_hash" }
+    }
+
+    /** 이 기록들의 지금 승인 회의록(대체되지 않은 것)에서 결정·안 정한 것만. 회의록 전체(fields)는 크니까 두 칸만 읽는다 */
+    suspend fun approvedNotes(recordIds: List<String>): List<ApprovedNotes> {
+        if (recordIds.isEmpty()) return emptyList()
+        return db.from("meeting_version")
+            .select(Columns.raw("decisions:fields->decisions,open_questions:fields->open_questions,transcript_version!inner(source_record_id)")) {
+                filter {
+                    eq("state", "approved")
+                    exact("superseded_at", null)
+                    isIn("transcript_version.source_record_id", recordIds)
+                }
+            }.decodeList<ApprovedNotesRow>().map { it.toNotes() }
+    }
 }
 
 @Serializable private data class CalendarLinkRow(
@@ -972,3 +1004,24 @@ object Server {
 )
 
 @Serializable private data class TaskCalendarRow(@SerialName("task_id") val taskId: String, val dirty: Boolean = false)
+
+@Serializable private data class BriefMemoryRow(
+    @SerialName("title_hash") val titleHash: String,
+    @SerialName("project_id") val projectId: String? = null,
+    @SerialName("area_id") val areaId: String? = null,
+)
+
+@Serializable private data class SourceRecordRef(@SerialName("source_record_id") val recordId: String)
+
+/** 회의록 결정·안 정한 것은 [{text, segments}] 꼴(빈 글은 뺌) */
+@Serializable private data class ApprovedNotesRow(
+    val decisions: JsonElement? = null,
+    @SerialName("open_questions") val openQuestions: JsonElement? = null,
+    @SerialName("transcript_version") val transcript: SourceRecordRef,
+) {
+    fun toNotes() = ApprovedNotes(transcript.recordId, texts(decisions), texts(openQuestions))
+
+    private fun texts(e: JsonElement?): List<String> = (e as? JsonArray).orEmpty().mapNotNull { item ->
+        ((item as? JsonObject)?.get("text") as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
+    }
+}

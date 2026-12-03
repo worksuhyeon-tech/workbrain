@@ -82,6 +82,16 @@ import com.workbrain.app.tasks.CalendarIntent
 import com.workbrain.app.tasks.CalendarStore
 import com.workbrain.app.tasks.DELETE_EVENTS_TAIL
 import com.workbrain.app.tasks.TodayEventsCard
+import com.workbrain.app.tasks.BriefPickRow
+import com.workbrain.app.tasks.BriefPickSheet
+import com.workbrain.app.tasks.BriefSheet
+import com.workbrain.app.tasks.BriefStore
+import com.workbrain.app.tasks.CalEvent
+import com.workbrain.app.tasks.MeetingBriefCard
+import com.workbrain.app.tasks.place
+import com.workbrain.app.tasks.rememberMeetingBrief
+import com.workbrain.app.tasks.rememberNow
+import com.workbrain.app.tasks.rememberTodayEvents
 import com.workbrain.app.tasks.calendarFieldOf
 import com.workbrain.app.tasks.deleteTaskWithEvents
 import com.workbrain.app.tasks.rememberCalendarDeleteAsk
@@ -204,10 +214,13 @@ fun TodayScreen(nav: TodayNav) {
     val calendar by CalendarStore.state.collectAsStateWithLifecycle()
     val calendarAsk = rememberCalendarDeleteAsk()
 
-    // 할 일이 핵심이라 그것만 실패를 알리고, 나머지(출처·검토 대기·비용·옮길 곳)는 못 읽으면 비워 둔다
-    suspend fun load() = coroutineScope {
+    // 할 일이 핵심이라 그것만 실패를 알리고, 나머지(출처·검토 대기·비용·옮길 곳)는 못 읽으면 비워 둔다.
+    // force = 끌어 새로고침: 회의 전 브리핑의 회의록 기억도 버린다
+    suspend fun load(force: Boolean = false) = coroutineScope {
         // 캘린더 연결 상태·넣은 할 일도 함께 다시 읽는다(고친 할 일이 있으면 그때 캘린더에 반영, Design §3.16). 할 일을 기다리게 하지 않는다
         CalendarStore.refreshLater()
+        // 회의 전 브리핑: 같은 제목 회의 → 프로젝트 기억(DEC-114)
+        BriefStore.refreshLater(force)
         // 미리 알림 예약도 서버 값에 맞춘다(DEC-108)
         ReminderSync.refreshLater(context)
         val t = async { runCatching { Server.todayTasks() } }
@@ -235,7 +248,7 @@ fun TodayScreen(nav: TodayNav) {
             refreshing = true
             message = null
             eventsRefresh++
-            try { load() } finally { refreshing = false }
+            try { load(force = true) } finally { refreshing = false }
         }
     }
 
@@ -369,6 +382,25 @@ fun TodayScreen(nav: TodayNav) {
         }
     }
 
+    // 회의 전 브리핑(DEC-114): 오늘 일정은 '오늘 일정' 카드와 같이 한 번만 읽는다
+    val todayEvents = rememberTodayEvents(eventsRefresh)
+    val brief = rememberMeetingBrief(shownPara, todayEvents.events)
+    val now = rememberNow()
+    // 일정 줄을 눌러 연 브리핑 서랍 / 프로젝트 고르기 서랍(reopen = 고른 뒤 브리핑 서랍을 연다)
+    var briefSheet by remember { mutableStateOf<CalEvent?>(null) }
+    var briefPick by remember { mutableStateOf<Pair<CalEvent, Boolean>?>(null) }
+
+    /** 같은 제목 회의에 기억하고 알린다(place null = 브리핑 안 보기) */
+    fun keepBrief(e: CalEvent, place: Place?, done: String, reopen: Boolean = false) = scope.launch {
+        if (BriefStore.remember(e.title, place)) {
+            announcer.show(done)
+            if (reopen && place != null) briefSheet = e
+        } else {
+            announcer.show("기억하지 못했어요. 인터넷 연결을 확인해 주세요")
+        }
+    }
+    fun briefOff(e: CalEvent) = keepBrief(e, null, "이 제목 회의는 브리핑을 보여 주지 않아요 · 일정 줄을 누르면 다시 고를 수 있어요")
+
     // 비서와 결정(DEC-111): 다시 정할 일(지연)을 5장씩. 열려 있는 동안 묶음은 그대로 둔다
     val decideAll = decideQueue(all, today)
     var deciding by remember { mutableStateOf<List<TaskRow>?>(null) }
@@ -430,16 +462,44 @@ fun TodayScreen(nav: TodayNav) {
                 SecretaryBanner(decideAll.size, Modifier.padding(bottom = 16.dp)) { deciding = decideAll.take(DECIDE_BATCH) }
             }
 
-            // 오늘 일정(FR-24a): 오늘 할 일 바로 위, 지연보다 위(11/14 결정 ①). 구글 캘린더를 연결했을 때만 보인다
-            val eventsCard: @Composable () -> Unit = { TodayEventsCard(eventsRefresh, onReconnect = nav.openMore) }
+            // 회의 전 브리핑(DEC-114): 시작 1시간 전 ~ 끝날 때까지 오늘 일정 카드 위. 못 찾은 회의는 한 줄 [고르기]·[안 보기]
+            val briefCard: @Composable () -> Unit = {
+                brief.auto(todayEvents.events, now)?.let { (e, link) ->
+                    val place = link.place
+                    if (place == null) {
+                        BriefPickRow(e, onPick = { briefPick = e to false }, onOff = { briefOff(e) })
+                    } else {
+                        brief.contentOf(place)?.let { c ->
+                            MeetingBriefCard(
+                                e, link, c, today, now,
+                                onClose = {
+                                    BriefStore.close(context, e.id, today)
+                                    announcer.show("이 회의 브리핑을 닫았어요 · 일정 줄을 누르면 다시 볼 수 있어요")
+                                },
+                                onPick = { briefPick = e to false },
+                                onAll = { briefSheet = e },
+                            )
+                        }
+                    }
+                }
+            }
+            // 오늘 일정(FR-24a): 오늘 할 일 바로 위, 지연보다 위(11/14 결정 ①). 구글 캘린더를 연결했을 때만 보인다.
+            // 회의 줄을 누르면 브리핑 서랍, 어느 프로젝트인지 모르거나 브리핑 안 함이면 고르기 서랍
+            val eventsCard: @Composable () -> Unit = {
+                TodayEventsCard(
+                    todayEvents, onReconnect = nav.openMore,
+                    onMeeting = { e -> if (brief.linkOf(e).place != null) briefSheet = e else briefPick = e to true },
+                    tagOf = brief::tagOf,
+                )
+            }
             if (wide) {
                 // 목업 .dash: 왼쪽 1.25 : 오른쪽 1
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
-                    Column(Modifier.weight(1.25f), verticalArrangement = Arrangement.spacedBy(16.dp)) { eventsCard(); todayCard() }
+                    Column(Modifier.weight(1.25f), verticalArrangement = Arrangement.spacedBy(16.dp)) { briefCard(); eventsCard(); todayCard() }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) { reviewCard(); processingCard() }
                 }
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) { eventsCard(); todayCard(); reviewCard(); processingCard() }
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) { briefCard(); eventsCard(); todayCard(); reviewCard(); processingCard() }
             }
 
             // 목업 .page-foot
@@ -504,6 +564,29 @@ fun TodayScreen(nav: TodayNav) {
         }
     }
     CalendarDeleteAskHost(calendarAsk)
+    briefSheet?.let { e ->
+        val link = brief.linkOf(e)
+        // 서랍을 연 사이 다른 기기에서 '브리핑 안 보기'로 바뀌었으면 그리지 않는다(줄을 다시 누르면 고르기)
+        val place = link.place ?: return@let
+        BriefSheet(
+            e, link, brief.contentOf(place), today, now,
+            onPick = { briefSheet = null; briefPick = e to true },
+            onToggle = { t -> setDone(t, !t.done) },
+            onOpenTask = { t -> briefSheet = null; editError = null; editing = t },
+            onOpenRecord = { id, title -> briefSheet = null; nav.openRecord(id, title) },
+            onDismiss = { briefSheet = null },
+        )
+    }
+    briefPick?.let { (e, reopen) ->
+        BriefPickSheet(
+            e, brief.linkOf(e), brief.recent, brief.places,
+            onPick = { p ->
+                briefPick = null
+                if (p == null) briefOff(e) else keepBrief(e, p, "‘${p.name}’(으)로 기억했어요", reopen)
+            },
+            onDismiss = { briefPick = null },
+        )
+    }
     recipientsEditing?.let { t ->
         RecipientsSheet(t.recipients, sources[t.id]?.recordId, usedNamesOf(all), saving, editError, onDismiss = { recipientsEditing = null }) { names ->
             save(t, t.toEdit().copy(recipients = names))
