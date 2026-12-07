@@ -311,6 +311,7 @@ function ResultRow({ row, q }: { row: SearchRow; q: string }) {
           <Highlighted text={row.title ?? (row.kind === KIND_RECORD ? '제목 없는 기록' : '제목 없음')} q={q} />
         </span>
         {row.done && <span className={cn(MUTE_CHIP, 'mt-0.5')}>완료</span>}
+        {row.held && <span className={cn(MUTE_CHIP, 'mt-0.5')}>보류</span>}
         {row.archived && <span className={cn(MUTE_CHIP, 'mt-0.5')}>보관됨</span>}
       </div>
       {row.snippet && (

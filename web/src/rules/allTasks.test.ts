@@ -22,6 +22,8 @@ const row = (id: string, o: Partial<TaskRow> = {}): TaskRow => ({
   area_id: null,
   recipients: [],
   parent_id: null,
+  held_at: null,
+  hold_note: null,
   created_at: null,
   ...o,
 })

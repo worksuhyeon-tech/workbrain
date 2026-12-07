@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { TaskRow } from '../data/types'
-import { deletedText, dueChipText, groupToday, isEarlierDone, movedManyText, needsMove, placeFields, quickToEdit, taskComparator } from './tasks'
+import { deletedText, dueChipText, groupToday, heldFirst, holdSince, isEarlierDone, isHeld, movedManyText, needsMove, placeFields, quickToEdit, taskComparator } from './tasks'
 import { parseQuick } from './quickParse'
 
 /** 앱 TaskSelectTest·EarlierDoneTest 예시를 그대로 옮기고, 오늘 묶기·기한 칩을 더했다(DEC-102) */
@@ -21,6 +21,8 @@ const row = (id: string, o: Partial<TaskRow> = {}): TaskRow => ({
   area_id: null,
   recipients: [],
   parent_id: null,
+  held_at: null,
+  hold_note: null,
   created_at: null,
   ...o,
 })
@@ -109,5 +111,24 @@ describe('오늘 묶기·기한 칩', () => {
     const place = { type: 'AREA' as const, id: 'a1', name: '심사' }
     const e = quickToEdit(parseQuick('내일 3시 자료 요청 @박지훈', '2026-11-06', [place], place))
     expect(e).toMatchObject({ title: '자료 요청', due_date: '2026-11-07', due_time: '2026-11-07T15:00+09:00', owner_kind: 'other', assignee: '박지훈', area_id: 'a1', project_id: null })
+  })
+})
+
+describe('회의 때 다시(보류, DEC-115 — 앱 HoldRulesTest와 같은 날짜 규칙)', () => {
+  // 12/6 16:00 UTC = 12/7 01:00 서울
+  const held = row('h', { held_at: '2026-12-06T16:00:00+00:00', hold_note: '무기한 연기' })
+
+  it('보류한 때는 서울 날짜로 ‘M/d부터’, 기한 칩은 ‘보류 · M/d부터’', () => {
+    expect(isHeld(held)).toBe(true)
+    expect(holdSince(held)).toBe('12/7부터')
+    expect(dueChipText(held, '2026-12-07')).toBe('보류 · 12/7부터')
+    expect(isHeld(row('n'))).toBe(false)
+    expect(holdSince(row('n'))).toBeNull()
+  })
+
+  it('오래 보류한 것부터', () => {
+    const newer = row('new', { held_at: '2026-12-07T13:39:36.278171+00:00' })
+    const older = row('old', { held_at: '2026-11-20T01:00:00+00:00' })
+    expect(heldFirst([newer, held, older]).map((t) => t.id)).toEqual(['old', 'h', 'new'])
   })
 })

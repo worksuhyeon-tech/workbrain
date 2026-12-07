@@ -46,8 +46,27 @@ export function isEarlierDone(t: TaskRow, today: LocalDate): boolean {
   return doneDay === null || doneDay < today
 }
 
-/** 목업 기한 칩 글자: 기한 없음 / '다음 주 · 확인 필요' / (지연 · )오늘·M/d( HH:mm) */
+/**
+ * 회의 때 다시로 보류한 일(DEC-115, 앱 tasks/Holds.kt). 앱 비서에서만 보류하고, 웹은 보여 주기만 한다.
+ * 보류하면 기한이 없어 오늘·다음 7일에서 저절로 빠지고, 모든 할 일·상세에서는 맨 아래 접힌 '보류'에 모인다.
+ * 기한을 정하거나 끝내면 서버가 보류를 비워 원래 자리로 돌아간다
+ */
+export const isHeld = (t: TaskRow) => t.held_at !== null
+
+/** '12/7부터' */
+export function holdSince(t: TaskRow): string | null {
+  const day = t.held_at ? seoulDate(t.held_at) : null
+  if (!day) return null
+  const [, m, d] = day.split('-').map(Number)
+  return `${m}/${d}부터`
+}
+
+/** 오래 보류한 것부터 */
+export const heldFirst = (rows: TaskRow[]) => [...rows].sort((a, b) => new Date(a.held_at ?? 0).getTime() - new Date(b.held_at ?? 0).getTime())
+
+/** 목업 기한 칩 글자: 기한 없음 / '다음 주 · 확인 필요' / (지연 · )오늘·M/d( HH:mm) / '보류 · 12/7부터'(DEC-115, 기한이 없음) */
 export function dueChipText(t: TaskRow, today: LocalDate): string {
+  if (isHeld(t)) return ['보류', holdSince(t)].filter(Boolean).join(' · ')
   if (t.due_ambiguous && !t.due_date && !t.due_time) return `${t.due_text ?? '모호'} · 확인 필요`
   const day = dueDay(t)
   if (!day) return '기한 없음'

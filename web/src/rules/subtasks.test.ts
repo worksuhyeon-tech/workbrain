@@ -22,6 +22,8 @@ const task = (id: string, o: Partial<TaskRow> = {}): TaskRow => ({
   area_id: null,
   recipients: [],
   parent_id: null,
+  held_at: null,
+  hold_note: null,
   created_at: `2026-11-0${id.slice(-1)}T00:00:00Z`,
   ...o,
 })

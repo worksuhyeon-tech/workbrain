@@ -11,7 +11,6 @@ import { AllTasksPane } from './AllTasksPane'
 import {
   liveTasks,
   loadPara,
-  openCount,
   placesOf,
   placesOfResource,
   recordMeta,
@@ -29,7 +28,7 @@ import { useTaskOrder } from '../lib/taskSort'
 import { seoulToday } from '../rules/dates'
 import type { Place } from '../rules/place'
 import { without } from '../rules/subtasks'
-import { isEarlierDone, quickAddedText, taskComparator } from '../rules/tasks'
+import { heldFirst, isEarlierDone, isHeld, quickAddedText, taskComparator } from '../rules/tasks'
 import { SubHead } from './TodayScreen'
 import { StateCard } from '../components/StateCard'
 import { CARD } from '../components/ui'
@@ -163,7 +162,7 @@ interface DetailProps {
   reload: () => void
   showToast: (t: string) => void
   selection: TaskSelection
-  /** 검색에서 찾아간 할 일: 접힌 '이전 완료'·걸린 거르기를 풀어 그 줄이 보이게 한다 */
+  /** 검색에서 찾아간 할 일: 접힌 '이전 완료'·'보류'·걸린 거르기를 풀어 그 줄이 보이게 한다 */
   focusId: string | null
 }
 
@@ -171,7 +170,7 @@ function Detail({ k, ...props }: DetailProps & { k: string | null }) {
   const { d } = props
   if (k === null) return <AllTasksPane {...props} />
   const id = k.slice(2)
-  // key: 다른 곳을 열면 '이전 완료' 펼침·현재 상태를 새로 시작한다
+  // key: 다른 곳을 열면 '이전 완료'·'보류' 펼침·현재 상태를 새로 시작한다
   if (k.startsWith('p:')) {
     const p = d.projects.find((x) => x.id === id)
     if (p) return <PlaceDetail key={k} place={{ type: 'PROJECT', id: p.id, name: p.name }} {...props} />
@@ -192,6 +191,17 @@ function Detail({ k, ...props }: DetailProps & { k: string | null }) {
 }
 
 
+/** 할 일 카드 아래 접힌 줄('보류 N'·'이전 완료 N'). 0개면 그리지 않는다 */
+function FoldRow({ label, count, open, onToggle }: { label: string; count: number; open: boolean; onToggle: () => void }) {
+  if (count === 0) return null
+  return (
+    <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-1 border-t border-border px-4 py-2.5 text-left text-xs font-bold text-muted">
+      {label} {count}
+      <Icons.chevron open={open} />
+    </button>
+  )
+}
+
 /** 프로젝트·반복실행 상세(목업 S03 상세, 앱 ParaPanes): 머리 · (프로젝트) 현재 상태·관련 기록 · 할 일 · 자료 */
 function PlaceDetail({ d, place, places, line, reload, showToast, selection, focusId }: DetailProps & { place: Place }) {
   const isProject = place.type === 'PROJECT'
@@ -199,12 +209,15 @@ function PlaceDetail({ d, place, places, line, reload, showToast, selection, foc
   const area = isProject ? d.areas.find((x) => x.id === project?.area_id) : d.areas.find((x) => x.id === place.id)
   const archived = Boolean(isProject ? project?.archived_at : area?.archived_at)
   const [earlierOpen, setEarlierOpen] = useState(false)
+  const [heldOpen, setHeldOpen] = useState(false)
   const today = seoulToday()
   const order = useTaskOrder()
 
   const tasks = tasksOf(d, place.type, place.id)
   const by = taskComparator(order)
-  const open = tasks.filter((t) => !isDone(t)).sort(by)
+  // 회의 때 다시로 보류한 일(DEC-115)은 '보류 N'으로 접고(오래 보류한 것부터) 머리 숫자에서도 뺀다. 트리 숫자는 보류도 센다(12/7 사용자)
+  const held = heldFirst(tasks.filter(isHeld))
+  const open = tasks.filter((t) => !isDone(t) && !isHeld(t)).sort(by)
   // 오늘 끝낸 것은 남기고, 어제 이전에 끝낸 것은 '이전 완료'로 접는다(DEC-74)
   const doneToday = tasks.filter((t) => isDone(t) && !isEarlierDone(t, today))
   const earlier = tasks.filter((t) => isEarlierDone(t, today))
@@ -212,14 +225,15 @@ function PlaceDetail({ d, place, places, line, reload, showToast, selection, foc
   const areaProjects = isProject ? [] : d.projects.filter((p) => p.area_id === place.id && !p.archived_at)
   // 보관된 곳은 서버가 읽기 전용으로 막으니 화면도 체크·서랍·입력·고르기를 막는다(복원 후 고치기)
   const readOnly = archived
-  // 검색에서 찾아간 할 일이 '이전 완료'에 접혀 있으면 펼친다. 찾아간 그때 한 번만 보려고 focusTop만 지켜본다
+  // 검색에서 찾아간 할 일이 '이전 완료'·'보류'에 접혀 있으면 펼친다. 찾아간 그때 한 번만 보려고 focusTop만 지켜본다
   // (목록이 바뀔 때마다 다시 펼치면 사용자가 접어도 도로 열림)
   const focusTop = focusId ? topIdOf(d, focusId) : null
   useEffect(() => {
     if (focusTop && earlier.some((t) => t.id === focusTop)) setEarlierOpen(true)
+    if (focusTop && held.some((t) => t.id === focusTop)) setHeldOpen(true)
   }, [focusTop])
   // 전체 선택 대상 = 지금 펼쳐 보이는 할 일
-  useVisibleForSelection(selection, readOnly ? [] : [...open, ...doneToday, ...(earlierOpen ? earlier : [])].map((t) => t.id))
+  useVisibleForSelection(selection, readOnly ? [] : [...open, ...doneToday, ...(heldOpen ? held : []), ...(earlierOpen ? earlier : [])].map((t) => t.id))
 
   return (
     <>
@@ -275,7 +289,7 @@ function PlaceDetail({ d, place, places, line, reload, showToast, selection, foc
       <section aria-label="할 일" className={cn(CARD, 'mb-4 pb-1')}>
         <div className="flex items-center gap-2 px-4 pt-4 pb-2">
           <h3 className="text-[17px] font-bold tracking-[-0.09px]">할 일</h3>
-          <span className="text-sm font-semibold text-muted tabular-nums">{openCount(d, place.type, place.id)}</span>
+          <span className="text-sm font-semibold text-muted tabular-nums">{open.length}</span>
         </div>
         {!readOnly && !selection.active && (
           <QuickAdd
@@ -293,12 +307,9 @@ function PlaceDetail({ d, place, places, line, reload, showToast, selection, foc
         {open.map((t) => line(t, { showPlace: false, readOnly }))}
         {doneToday.length > 0 && <SubHead>오늘 완료 {doneToday.length}</SubHead>}
         {doneToday.map((t) => line(t, { showPlace: false, readOnly }))}
-        {earlier.length > 0 && (
-          <button type="button" onClick={() => setEarlierOpen((o) => !o)} aria-expanded={earlierOpen} className="flex w-full items-center gap-1 border-t border-border px-4 py-2.5 text-left text-xs font-bold text-muted">
-            이전 완료 {earlier.length}
-            <Icons.chevron open={earlierOpen} />
-          </button>
-        )}
+        <FoldRow label="보류" count={held.length} open={heldOpen} onToggle={() => setHeldOpen((o) => !o)} />
+        {heldOpen && held.map((t) => line(t, { showPlace: false, readOnly }))}
+        <FoldRow label="이전 완료" count={earlier.length} open={earlierOpen} onToggle={() => setEarlierOpen((o) => !o)} />
         {earlierOpen && earlier.map((t) => line(t, { showPlace: false, readOnly }))}
       </section>
 

@@ -20,6 +20,10 @@ export interface TaskRow {
   recipients: string[] | null
   /** 하위 할 일이면 상위 ID(FR-23a, 0040) */
   parent_id: string | null
+  /** 회의 때 다시로 보류한 때(DEC-115, 0047). 앱 비서에서만 정하고, 기한을 정하거나 끝내면 서버가 비운다 */
+  held_at: string | null
+  /** 보류할 때 적은 것(200자) */
+  hold_note: string | null
   created_at: string | null
   /** 함께 읽은 속한 곳(TASK_WITH_PLACE). 다른 조회에서는 없음 */
   project?: PlaceRef | null

@@ -4,7 +4,7 @@ import { isDone, type TaskRow } from '../data/types'
 import { cn } from '../lib/cn'
 import type { LocalDate } from '../rules/dates'
 import type { SubCount } from '../rules/subtasks'
-import { dueChipText, isLate } from '../rules/tasks'
+import { dueChipText, isHeld, isLate } from '../rules/tasks'
 import { Icons } from './icons'
 
 /**
@@ -152,6 +152,8 @@ export function TaskLine({
             {t.owner_kind === 'unknown' && <span className="rounded-full bg-warn-soft px-2 py-px text-[11px] font-bold whitespace-nowrap text-warn">담당 확인</span>}
           </span>
         )}
+        {/* 보류할 때 적은 것(DEC-115) — 접힌 '보류' 줄에서 왜 멈췄는지 보이게(앱 TaskLine과 같게 한 줄) */}
+        {isHeld(t) && t.hold_note && <span className="mt-0.5 block truncate text-xs font-normal text-muted no-underline">{t.hold_note}</span>}
         {!compact && (
         <span className="mt-0.5 block text-xs font-normal text-muted no-underline">
           {showPlace && placeId && placeName && (

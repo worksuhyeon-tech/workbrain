@@ -24,6 +24,8 @@ export interface SearchRow {
   done: boolean
   /** 보관한 곳의 할 일 · 보관한 자료 */
   archived: boolean
+  /** 회의 때 다시로 보류한 할 일(DEC-115). 검색 함수에는 없고 찾은 뒤 따로 읽어 붙인다 */
+  held?: boolean
   audio_expired: boolean
 }
 

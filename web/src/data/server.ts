@@ -1,7 +1,7 @@
 import { supabase } from '../lib/supabase'
 import { uniquePeople } from '../rules/people'
 import type { Place } from '../rules/place'
-import type { SearchRow } from '../rules/search'
+import { KIND_TASK, type SearchRow } from '../rules/search'
 import { newTaskFields } from '../rules/tasks'
 import type { AreaRow, ProjectRow, TaskEdit, TaskRow, TaskSource } from './types'
 
@@ -134,7 +134,20 @@ export async function searchRows(q: string, place: Place | null, since: Date | n
     p_since: since?.toISOString() ?? null,
     p_kinds: kinds,
   })
-  return must(r as { data: SearchRow[] | null; error: { message: string } | null }, 'search')
+  return markHeld(must(r as { data: SearchRow[] | null; error: { message: string } | null }, 'search'))
+}
+
+/** 보류한 할 일(DEC-115)은 줄에 '보류'를 붙인다. 검색 함수(0039)는 그대로 두고 찾은 할 일만 한 번 더 읽는다(못 읽으면 표시 없이, 앱과 같게) */
+async function markHeld(rows: SearchRow[]): Promise<SearchRow[]> {
+  const ids = rows.filter((x) => x.kind === KIND_TASK && !x.done).map((x) => x.id)
+  if (ids.length === 0) return rows
+  const r = await supabase.from('task').select('id').in('id', ids).not('held_at', 'is', null)
+  if (r.error) {
+    console.warn('load held search rows failed', r.error)
+    return rows
+  }
+  const held = new Set((r.data ?? []).map((x: { id: string }) => x.id))
+  return rows.map((x) => (held.has(x.id) ? { ...x, held: true } : x))
 }
 
 /** 받는 사람 고르기 칩(DEC-77): 그 기록의 참석자 + 이름 붙은 화자. 보조 정보라 못 읽으면 빈 목록 */
