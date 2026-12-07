@@ -140,6 +140,8 @@
   --animate-drawer-out: wb-drawer-out 0.2s cubic-bezier(0.4, 0, 1, 1) both;
   --animate-fade-in: wb-fade-in 0.24s ease-out both;
   --animate-fade-out: wb-fade-out 0.2s ease-in both;
+  /* 프로젝트 화면 목록이 다 읽힌 뒤 살짝 떠오르며 나타난다(12/7 사용자: 검색에서 넘어올 때 급하게 바뀜) */
+  --animate-page-in: wb-page-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 
   @keyframes wb-drawer-in {
     from { transform: translateX(100%); }
@@ -156,6 +158,10 @@
   @keyframes wb-fade-out {
     from { opacity: 1; }
     to { opacity: 0; }
+  }
+  @keyframes wb-page-in {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
   }
 }
 

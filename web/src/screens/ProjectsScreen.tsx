@@ -127,9 +127,11 @@ export function ProjectsScreen() {
           </button>
         </div>
       )}
-      {!d && !failed && <div className="py-10 text-center text-sm text-muted">불러오는 중…</div>}
+      {/* 금방 읽히면 '불러오는 중…'이 깜빡이지 않게 0.4초 뒤에야 보인다 */}
+      {!d && !failed && <div className="animate-fade-in py-10 text-center text-sm text-muted [animation-delay:400ms]">불러오는 중…</div>}
+      {/* 처음 다 읽혔을 때만 떠오르며 나타난다(다시 읽기·트리 이동은 같은 칸이라 그대로) */}
       {d && (
-        <div className="grid items-start gap-6 min-[901px]:grid-cols-[288px_minmax(0,1fr)]">
+        <div className="grid animate-page-in items-start gap-6 min-[901px]:grid-cols-[288px_minmax(0,1fr)]">
           <aside className={cn(CARD, 'p-3')}>
             <ParaTree d={d} selected={key} />
           </aside>

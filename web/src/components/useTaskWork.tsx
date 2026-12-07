@@ -93,10 +93,10 @@ export function useTaskWork({
     onFocused?.()
   }, [focusId, byId, onFocused])
 
-  // 화면이 거르기를 풀고 다시 그린 뒤 그 줄로 내리고, 2.4초 뒤 색을 뺀다
+  // 화면이 거르기를 풀고 다시 그려 떠오르며 나타난 뒤(index.css page-in 0.28초) 그 줄로 부드럽게 내리고, 2.4초 뒤 색을 뺀다
   useEffect(() => {
     if (!flashId) return
-    const scroll = window.setTimeout(() => document.querySelector(`[data-task-id="${flashId}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 80)
+    const scroll = window.setTimeout(() => document.querySelector(`[data-task-id="${flashId}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 320)
     const clear = window.setTimeout(() => setFlashId(null), 2400)
     return () => {
       window.clearTimeout(scroll)
