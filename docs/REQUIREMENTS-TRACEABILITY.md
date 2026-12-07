@@ -28,7 +28,7 @@
 | FR-18 | 결정·요구·이슈·일정·위험 수명 관리 | P2 | Decision/Requirement/Issue | S03/S06 확장 | TC-18 |
 | FR-19 | 의미 검색·근거·프로젝트 간 비교 | P2/P3 | KnowledgeItem/SearchChunk | S08 확장 | TC-18/TC-19 |
 | FR-20 | AI 우선순위·브리핑·업무 부담 | P2 | KnowledgeItem/Task/Issue | S02 확장 | TC-18 |
-| FR-21 | REST·MCP·ChatGPT/Claude/Claude Code/Codex | P3 | ExternalConnection/AccessAudit | S09 확장 | TC-19 |
+| FR-21 | REST·Claude MCP 커넥터(읽기 + 할 일 넣기, DEC-116) | P1 뒤 다음 후보 | ExternalConnection/AccessAudit | S09 확장 | TC-19 |
 | FR-22 | 회의록 이메일·수신 주소 설정 | P1 본인 발송 / P4 확장 | MeetingVersion/MailDispatch/Settings(mail_recipients) | S05/S09 | TC-24 / TC-20 |
 | FR-23a | 하위 할 일(DEC-101, Design §3.15) | P1.5 | Task(parent_id, 0040) | S02 '상위 › 하위'·S03 상위 줄 ⤷ n/m 펼치기·할 일 수정 서랍 '하위 할 일'·하위 서랍 [하위 할 일 삭제](⑦) | DB dec101_subtasks.sql(서버 반영 전·후 13/13), 앱 SubtaskTest, deno work_plan_test, Fold8 실기기(11/12) |
 | FR-23 | 반복·태그·고급 필터 | P4 | Task 확장 | S07 확장 | TC-21 |
