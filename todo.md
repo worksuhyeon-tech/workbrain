@@ -71,9 +71,10 @@
 22. 회의록 지침을 실제로 바꿀 때: 카톡 '공유 → WorkBrain'으로 zip 받기, 참고 파일 빼기(rev+1).
 
 ## Claude MCP 커넥터(DEC-116, FR-21 개정) — 12/7 결정, 다음 후보(P1 중간에 앞당기지 않음)
+✅ 12/7 밤 사용자 대시보드: OAuth 2.1 서버 켬 · Authorization Path `/oauth/consent` · 자동 등록(Dynamic) 끔 · Site URL `http://localhost:3000` → `https://workbrain-web.vercel.app`(Redirect URLs 셋 그대로: vercel·`workbrain://login-callback`·localhost:5173). Claude 확인: discovery 정상(authorize·token·jwks, PKCE S256), registration 없음(자동 등록 끔), 허락 화면은 아직 없음(MCP 시작 때 웹에 만듦).
 결정(12/7 사용자): Claude만(웹·폰 앱·Claude Code 같은 커넥터, 피클 등은 뺌) · '조회만' → 읽기 + 할 일 넣기 · Claude가 넣는 할 일은 바로(검토함·출처 표시 없음, 검토는 Claude 대화에서) · 로그인은 WB 구글 로그인 그대로(Claude [연결] 때 WB 로그인 한 번).
 **순서(안)**
-1. 설계 §4.8 자세히(도구 이름·입력 칸·돌려줄 글, OAuth 창구 — Supabase Auth의 OAuth 서버 기능을 쓸 수 있는지 먼저 확인, 안 되면 함수가 직접) + 목업(설정 '외부 연결': 연결된 Claude·마지막 사용·[연결 끊기]) → 사용자 확인.
+1. 설계 §4.8 자세히(도구 이름·입력 칸·돌려줄 글, OAuth 창구 — 12/7 확인: Supabase Auth 'OAuth 2.1 서버'(베타, 베타 동안 무료)가 열쇠 발급을 맡고 우리는 웹 허락 화면 `/oauth/consent`(getAuthorizationDetails·approve/deny)·함수 `mcp`(열쇠 없으면 401 + oauth-protected-resource 안내, `--no-verify-jwt` 배포 후 안에서 검사)·Claude 등록(미리 등록 또는 자동 등록 DCR)·JWT 서명 키는 이미 비대칭(ES256, jwks 확인) — 바꿀 것 없음·RLS에서 OAuth 열쇠(`client_id`)는 읽기·할 일 넣기만) + 목업(설정 '외부 연결': 연결된 Claude·마지막 사용·[연결 끊기]) → 사용자 확인.
 2. G4 점검(인증·철회·범위·Anthropic으로 가는 데이터 고지) → 서버(승인 뒤): 함수 `mcp`(Streamable HTTP, 도구 셋: 할 일 넣기·곳 목록·할 일 찾기/오늘) + 접근 기록 표 + 시험(다른 사용자 할 일 못 봄·못 넣음).
 3. Claude 웹 설정 › 커넥터에 주소 넣고 실연결 → '내일 3시까지 … #프로젝트' 넣기 → 앱 오늘 탭에 바로 보이는지 → 폰 Claude 앱에서도 → [연결 끊기] 뒤 막히는지.
 
