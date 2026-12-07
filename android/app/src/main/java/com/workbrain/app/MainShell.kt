@@ -52,6 +52,7 @@ import com.workbrain.app.record.NextProject
 import com.workbrain.app.record.RecState
 import com.workbrain.app.record.RecStatus
 import com.workbrain.app.record.RecorderLaunch
+import com.workbrain.app.reminders.DueDigest
 import com.workbrain.app.reminders.ReminderLaunch
 import com.workbrain.app.decide.FocusController
 import com.workbrain.app.decide.FocusHost
@@ -123,10 +124,11 @@ fun MainShell() {
     val context = LocalContext.current
     LaunchedEffect(Unit) { UploadManager.ensureRunning(context) }
     LaunchedEffect(Unit) { FocusController.init(context) }
-    // 미리 알림(DEC-108): 1시간마다 서버 값과 맞추기를 걸어 두고, 열 때 한 번 맞춘다
+    // 미리 알림(DEC-108): 1시간마다 서버 값과 맞추기를 걸어 두고, 열 때 한 번 맞춘다. 오늘 마감 알림(DEC-119)의 다음 9시·1시도 건다
     LaunchedEffect(Unit) {
         ReminderSync.schedulePeriodic(context)
         ReminderSync.refreshLater(context)
+        DueDigest.schedule(context)
     }
     // 밀린 프로젝트 연결 제안(FR-06, DEC-75): 지난 기록·실패한 기록의 제안을 몇 건씩 채운다. 보조 기능이라 화면에는 알리지 않고,
     // 앱을 닫으면 멈췄다가 다음에 열 때 이어진다(실패만 개발 기록 logcat 'WorkBrainLink')
@@ -199,6 +201,13 @@ fun MainShell() {
         ReminderLaunch.pending.value = null
         TaskFocus.requestOpen(id)
         searchOpen = false; detailId = null; recorderOpen = false; projectsStart = key; tab = Tab.PROJECTS
+    }
+    // 오늘 마감 알림을 눌러 왔으면(DEC-119) 오늘 탭으로
+    val todayOpen by ReminderLaunch.openToday.collectAsStateWithLifecycle()
+    LaunchedEffect(todayOpen) {
+        if (!todayOpen) return@LaunchedEffect
+        ReminderLaunch.openToday.value = false
+        searchOpen = false; detailId = null; recorderOpen = false; tab = Tab.TODAY
     }
     val todayNav = TodayNav(
         openRecord = open,

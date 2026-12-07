@@ -139,6 +139,7 @@ class ReminderBootReceiver : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> {
                 ReminderScheduler.rearm(context)
                 ReminderSync.syncSoon(context)
+                DueDigest.schedule(context)
             }
         }
     }

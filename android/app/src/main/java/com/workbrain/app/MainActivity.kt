@@ -57,8 +57,14 @@ class MainActivity : ComponentActivity() {
         CalendarStore.onConnectResult(data.getQueryParameter("calendar") ?: "error")
     }
 
-    // 미리 알림을 눌러 열었으면 그 할 일 서랍으로(DEC-108). 한 번 쓰고 지운다
+    // 미리 알림을 눌러 열었으면 그 할 일 서랍으로(DEC-108), 오늘 마감 알림이면 오늘 탭으로(DEC-119). 한 번 쓰고 지운다
     private fun receiveReminder(intent: Intent) {
+        if (intent.getBooleanExtra(ReminderLaunch.EXTRA_OPEN_TODAY, false)) {
+            intent.removeExtra(ReminderLaunch.EXTRA_OPEN_TODAY)
+            intent.data = null
+            ReminderLaunch.openToday.value = true
+            return
+        }
         val id = intent.getStringExtra(ReminderLaunch.EXTRA_OPEN_TASK) ?: return
         val key = intent.getStringExtra(ReminderLaunch.EXTRA_OPEN_KEY) ?: "all"
         intent.removeExtra(ReminderLaunch.EXTRA_OPEN_TASK)

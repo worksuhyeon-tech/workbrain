@@ -45,6 +45,9 @@ object ReminderSync {
             val today = LocalDate.now(SEOUL)
             val tasks = Server.remindTasks(today)
             ReminderScheduler.apply(context, planReminders(tasks, Instant.now(), today))
+            // 오늘 마감 알림(DEC-119)이 울릴 때 인터넷이 안 되면 쓸 목록. 실패해도 미리 알림 맞추기는 성공으로 둔다
+            runCatching { DueDigest.remember(context, Server.dueTodayTasks(today), today) }
+                .onFailure { if (it is CancellationException) throw it }
             lastAt = System.currentTimeMillis()
             true
         } catch (e: CancellationException) {

@@ -76,6 +76,10 @@
         <receiver
             android:name=".reminders.ReminderReceiver"
             android:exported="false" />
+        <!-- 오늘 마감 알림(DEC-119): 매일 9시·1시 알람을 앱 안에서만 받는다 -->
+        <receiver
+            android:name=".reminders.DueDigestReceiver"
+            android:exported="false" />
         <receiver
             android:name=".reminders.ReminderBootReceiver"
             android:exported="true">

@@ -84,3 +84,42 @@ fun remindNotiText(dueDate: LocalDate, dueTime: LocalTime?, today: LocalDate, pl
 
 /** 알림 [10분 뒤 다시] */
 const val SNOOZE_MIN = 10L
+
+/*
+ * 오늘 마감 알림(DEC-119, Design §3.24): 미리 알림을 따로 정하지 않은 오늘 마감 내 할 일을 오전 9시·오후 1시에 알림 하나로 모아 알린다.
+ * 울리는 순간 안 끝난 것만 넣고, 하나도 없으면 울리지 않는다. 기기 알림만(서버에 저장하는 값 없음).
+ */
+
+/** 알리는 시각(12/8 사용자: 9시 한 번, 1시 한 번. 바꾸는 설정은 두지 않음) */
+val DUE_DIGEST_TIMES: List<LocalTime> = listOf(LocalTime.of(9, 0), LocalTime.of(13, 0))
+
+/** 알림 한 개에 보여 줄 줄 수(나머지는 '외 N개') */
+const val DUE_DIGEST_MAX_LINES = 5
+
+/** 다음 알림 시각(서울): 지금보다 뒤인 첫 시각. 오늘 1시가 지났으면 내일 9시 */
+fun nextDigestAt(now: ZonedDateTime): ZonedDateTime {
+    val seoul = now.withZoneSameInstant(SEOUL)
+    val today = seoul.toLocalDate()
+    return listOf(today, today.plusDays(1))
+        .flatMap { d -> DUE_DIGEST_TIMES.map { ZonedDateTime.of(d, it, SEOUL) } }
+        .first { it.isAfter(seoul) }
+}
+
+/** 기한 시각(서울). 날짜만 있으면 null */
+private fun dueClock(t: TaskRow): LocalTime? =
+    t.dueTime?.let { runCatching { OffsetDateTime.parse(it).atZoneSameInstant(SEOUL).toLocalTime() }.getOrNull() }
+
+/**
+ * 알릴 할 일 = 오늘 탭 '오늘'과 같은 기준(오늘 마감·안 끝남·내 할 일, 팔로업·지연은 빼고)에서
+ * 미리 알림을 정한 할 일(그 시각에 따로 울림)과 보관한 곳의 할 일을 뺀 것. 시각 있는 것을 이른 순으로 먼저
+ */
+fun dueDigestTasks(tasks: List<TaskRow>, today: LocalDate): List<TaskRow> = tasks
+    .filter { !it.done && it.ownerKind != "other" && it.remindBeforeMin == null && dueDay(it) == today }
+    .filter { it.project?.archivedAt == null && it.area?.archivedAt == null }
+    .sortedWith(compareBy(nullsLast()) { dueClock(it) })
+
+/** 알림 한 줄: '고객사 자료 요청 · 오후 3:00'(날짜만이면 제목만) */
+fun digestLine(t: TaskRow): String = t.title + (dueClock(t)?.let { " · ${ampmLabel(it)}" } ?: "")
+
+/** 알림 제목: '오늘 마감 3개 남았어요' */
+fun digestTitle(count: Int): String = "오늘 마감 ${count}개 남았어요"

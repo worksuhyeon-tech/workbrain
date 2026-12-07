@@ -1,6 +1,7 @@
 // 실제 기록 1건을 지시문 판·모델마다 몇 번씩 돌려 결정·할 일을 나란히 본다(DEC-112 결정 반영 할 일, 윗급 모델 비교 등).
 //   npx -y deno@2.1.4 run --allow-read --allow-write --allow-net eval/llm/run-record.ts <기록 파일> <지시문 md> [반복 수] [모델]
 //   예: ... run-record.ts decide-1118.raw.json prompt-v6.md 2 gpt-6.1-terra   (모델을 빼면 gpt-6-luna)
+//   다섯째 인자 = 규칙 파일(data-private/eval/ 기준, FR-34 시험): 입력의 전사 앞에 '내 정리 규칙' 칸을 붙여 규칙 효과를 같은 입력으로 비교한다
 // 기록 파일은 data-private/eval/(git 제외)에 CLI 읽기 전용 조회로 받아 둔다(q-decide-1118.sql 모양: record·segments·projects·areas·vocab·my_names).
 // 입력은 처리 함수와 같은 buildExtractInput으로 만든다. 결과도 같은 폴더 runs/에 둔다(원문·결과를 저장소에 올리지 않음).
 import { buildExtractInput, normName } from "../../supabase/functions/process-record/extract.ts";
@@ -10,7 +11,7 @@ const ROOT = new URL("../../", import.meta.url);
 const PRIVATE = new URL("data-private/eval/", ROOT);
 const KRW = 1400;
 
-const [recordFile, promptFile, repeatArg, modelArg] = Deno.args;
+const [recordFile, promptFile, repeatArg, modelArg, rulesFile] = Deno.args;
 if (!recordFile || !promptFile) throw new Error("사용법: run-record.ts <기록 파일> <지시문 md> [반복 수] [모델]");
 const repeat = Number(repeatArg ?? 1);
 const model = modelArg ?? "gpt-6-luna";
@@ -34,11 +35,22 @@ const places = [
   ...(raw.projects ?? []).map((p: { id: string; name: string; purpose?: string }) => ({ line: `- ${p.id}: ${p.name} (프로젝트)${p.purpose ? " — " + p.purpose : ""}` })),
   ...(raw.areas ?? []).map((a: { id: string; name: string }) => ({ line: `- ${a.id}: ${a.name} (반복실행)` })),
 ];
-const input = buildExtractInput({
+const baseInput = buildExtractInput({
   recordKind: rec.record_kind, occurredAt: new Date(rec.occurred_at ?? rec.ingested_at), places,
   attendees: rec.attendees ?? [], vocab: raw.vocab ?? [], segments,
   myNames: new Set<string>((raw.my_names ?? []).map(normName).filter(Boolean)),
 });
+// 규칙 칸(FR-34 시험): 용어집 칸 다음, 전사 바로 앞. 규칙이 없으면 입력은 그대로
+const rules: string[] = rulesFile ? JSON.parse(Deno.readTextFileSync(new URL(rulesFile, PRIVATE))).rules.map((r: { body: string }) => r.body) : [];
+const input = rules.length
+  ? baseInput.replace("\n\n전사:\n", `\n\n${rulesBlock(rules)}\n\n전사:\n`)
+  : baseInput;
+if (rules.length && input === baseInput) throw new Error("규칙 칸을 넣을 자리(전사:)를 찾지 못했어요");
+
+/** 승인한 정리 규칙 칸(FR-34 안 — 시험 결과를 보고 process-record에 넣을지 정한다) */
+function rulesBlock(list: string[]): string {
+  return `내 정리 규칙(사용자가 지난 결정으로 승인한 기준. 할 일을 고를 때 따르되, 말에 없는 담당·기한·사실은 만들지 않는다):\n${list.map((r) => `- ${r}`).join("\n")}`;
+}
 
 type Call = { out: { decisions?: { segments: number[]; text: string }[]; actions?: { segments: number[]; owner_kind: string; assignee?: string | null; due_kind: string; due_date?: string | null; title: string }[] }; inTok: number; outTok: number };
 
@@ -87,6 +99,6 @@ for (let i = 0; i < repeat; i++) {
   }
 }
 Deno.mkdirSync(new URL("runs/", PRIVATE), { recursive: true });
-const file = new URL(`runs/record-${recordFile.replace(/\.raw\.json$/, "")}-${model}-${promptFile.replace(/\.md$/, "")}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`, PRIVATE);
-Deno.writeTextFileSync(file, JSON.stringify({ model, prompt: promptFile, usd, runs }, null, 1));
+const file = new URL(`runs/record-${recordFile.replace(/\.raw\.json$/, "")}-${model}-${promptFile.replace(/\.md$/, "")}${rules.length ? "-rules" : ""}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`, PRIVATE);
+Deno.writeTextFileSync(file, JSON.stringify({ model, prompt: promptFile, rules, usd, runs }, null, 1));
 console.log(`합계 ${Math.round(usd * KRW * 10) / 10}원 · 결과 ${decodeURIComponent(file.pathname)}`);

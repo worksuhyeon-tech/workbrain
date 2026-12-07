@@ -860,6 +860,15 @@ object Server {
             }
         }.decodeList<TaskRow>()
 
+    /** 오늘 마감 알림(DEC-119): 오늘 마감이고 안 끝난 할 일(곳 이름·보관 여부 포함). 누구 할 일·미리 알림 거르기는 앱 규칙(dueDigestTasks)이 한다 */
+    suspend fun dueTodayTasks(today: java.time.LocalDate): List<TaskRow> =
+        db.from("task").select(Columns.raw(TASK_WITH_PLACE)) {
+            filter {
+                neq("status", "done")
+                eq("due_date", today.toString())
+            }
+        }.decodeList<TaskRow>()
+
     suspend fun task(id: String): TaskRow? =
         db.from("task").select { filter { eq("id", id) } }.decodeList<TaskRow>().firstOrNull()
 
