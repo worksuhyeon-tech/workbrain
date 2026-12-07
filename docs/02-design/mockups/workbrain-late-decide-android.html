@@ -439,6 +439,7 @@
   .rowbtns .p{border:0;background:var(--pill-active);color:#fff;}
     :root[data-theme="dark"] .rowbtns .p{color:#06131d;}
   @media (prefers-color-scheme:dark){ :root:not([data-theme="light"]) .rowbtns .p{color:#06131d;} }
+  .hin{display:block;width:100%;height:46px;padding:0 12px;border:1px solid var(--border-strong);border-radius:14px;background:var(--card);color:var(--ink);font:inherit;font-size:15px;}
   .note2{font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;}
 
   /* 집중 타이머(폰 화면 전체) */
@@ -491,7 +492,7 @@
   .fin{text-align:center;padding:6px 4px 4px;}
   .fin .hand{display:block;font-size:34px;color:var(--good-fg);}
   .fin .of{font-size:14px;color:var(--muted);margin:2px 0 12px;font-variant-numeric:tabular-nums;}
-  .tally{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;}
+  .tally{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;}
   .tally div{border:1px solid var(--border);border-radius:14px;padding:8px 2px;font-size:12px;color:var(--muted);font-weight:600;}
   .tally b{display:block;font-size:20px;color:var(--ink);font-variant-numeric:tabular-nums;}
   .tally .z b{color:var(--muted);font-weight:500;}
@@ -523,6 +524,10 @@
         <option value="drop">⑨ 이제 필요 없어요 — 내려놓기</option>
         <option value="follow">⑩ 팔로업 카드 — 챙기는 2분</option>
         <option value="done">⑪ 결정 끝</option>
+        <option value="hold">⑫ 회의 때 다시 — 보류(12/7)</option>
+        <option value="afterMeet">⑬ 회의가 끝난 뒤 — 비서가 물어봄</option>
+        <option value="afterCard">⑬-2 회의 뒤 결정 카드</option>
+        <option value="hold30">⑭ 보류 30일 지남</option>
       </select></label>
     <button class="btn" id="resetBtn">처음 상태로</button>
     <button class="btn" id="themeBtn">라이트/다크 전환</button>
@@ -535,6 +540,7 @@
       <li><b>시간 기록</b>: 정한 시간·실제로 한 시간·첫 동작 끝냈는지를 남겨요. 처음 2주는 시간 예상 숫자를 보여 주지 않고 재기만 → 쌓이면 '내 기록 기준'으로 말해요(AI 추측과 구분).</li>
       <li><b>다른 방법</b>: 이미 끝냈어요 · 너무 커요(나눠 줌) · 남을 기다려요(팔로업으로) · 오늘은 못 해요(날짜 + 그날 무엇부터 + 그날 아침 알림) · 이제 필요 없어요(내려놓기).</li>
       <li>날짜를 다시 정할 땐 그날 할 일 수를 보여 주고 <b>가장 여유 있는 날</b>을 추천. 2번 넘게 미룬 일은 "날짜보다 크기를 줄여 봐요".</li>
+      <li><b>12/7 회의 때 다시(DEC-115)</b>: 회의가 다시 잡혀야 정할 수 있는 일은 [회의 때 다시] → 오늘 탭에서 빠지고 기한을 지워요. 그 프로젝트 회의 1시간 전 브리핑의 '정할 것'에 다시 나와요. 회의가 끝나면 그날 비서가 묻고(⑬), 회의가 없어도 30일 지나면 한 번 물어요(⑭). 기한을 정하거나 끝내면 보류가 풀려요.</li>
       <li>뺀 것: [다음 주 월]·[한꺼번에 오늘로]·[건너뛰기] — 결정 없이 미루는 길.</li>
       <li>심리학 근거: 하는 순간에 돕기(Barkley) · 작게·지금(시간 동기 이론) · 언제·무엇부터(실행 의도) · 미루기는 감정 피하기 → 자책 대신 회복(Sirois·Pychyl, Wohl) · 내려놓기도 결정(Wrosch).</li>
     </ul>
@@ -624,6 +630,10 @@
       facts:["디자인 담당 회신을 2일째 기다리고 있어요."],
       step:"디자인 담당에게 진행 상황 한 줄 묻기",pieces:[]},
     {id:10,t:"주간 회의 안건 정리",p:"자동차 사고접수 개편",due:TODAY},
+    // 보류한 일(12/7 DEC-115): 기한 없음 · 오늘 탭에서 빠짐 · 그 프로젝트 회의 브리핑의 '정할 것'에
+    {id:12,t:"판독 업체 계약 조건 받기",p:"자동차 사고접수 개편",who:"구매 담당",follow:true,held:true,holdNote:"판독 업체 선정 무기한 연기",heldAt:D(11,4),moves:0,facts:[],step:"구매 담당에게 계약 조건 초안 요청 한 줄 보내기",pieces:[]},
+    {id:13,t:"판독 결과 코드표 정리",p:"자동차 사고접수 개편",held:true,holdNote:"판독 업체 선정 무기한 연기",heldAt:D(11,4),moves:0,facts:[],step:"정한 업체의 결과 코드 목록 받아 표 틀에 붙이기",pieces:["결과 코드 목록 받기","우리 코드와 짝 맞추기"]},
+    {id:14,t:"챗봇 상담 이관 기준 정리",p:"보상 안내 챗봇 오픈",held:true,holdNote:"오픈 일정 미정",heldAt:D(10,17),moves:0,facts:[],step:"이관 사례 3개 적기",pieces:["이관 사례 3개 적기","기준 문장 만들기"]},
     {id:11,t:"지급 오류 건 회신",p:"보상 프로세스 운영",due:TODAY,time:"14:00"}
   ];
   // 앞으로 며칠의 할 일 수(가짜) — '오늘은 못 해요'에서 가장 여유 있는 날을 권하려고
@@ -632,15 +642,17 @@
   var st, tickT=null;
   function fresh(){
     return {view:"today", tasks:BASE.map(function(x){ var y={}; for(var k in x) y[k]=Array.isArray(x[k])?x[k].slice():x[k]; return y; }),
-      queue:[], i:0, sub:null, len:2, timer:null, stopNote:false, tally:{start:0,split:0,later:0,wait:0,drop:0,done:0},
-      finished:0, focusSec:0, log:[], laterSel:null, waitWho:null, waitWhen:0, fast:document.getElementById("fastChk").checked};
+      queue:[], i:0, sub:null, len:2, timer:null, stopNote:false, tally:{start:0,split:0,later:0,wait:0,hold:0,drop:0,done:0},
+      finished:0, focusSec:0, log:[], laterSel:null, waitWho:null, waitWhen:0, holdNote:{}, after:null, mode:null, fast:document.getElementById("fastChk").checked};
   }
   function byId(id){ for(var i=0;i<st.tasks.length;i++) if(st.tasks[i].id===id) return st.tasks[i]; return null; }
-  function isLate(x){ return !x.done && !x.gone && x.due && diff(x.due,TODAY)>0; }
+  function isLate(x){ return !x.done && !x.gone && !x.held && x.due && diff(x.due,TODAY)>0; }
+  // 보류 30일 지남 = 다시 정할 일 목록에 다시(지연된 일 다음)
+  function hold30(x){ return x.held && !x.done && !x.gone && diff(x.heldAt,TODAY)>=30; }
   function lateList(){
     var mine=st.tasks.filter(function(x){ return isLate(x)&&!x.follow; }).sort(function(a,b){ return a.due-b.due; });
     var fol=st.tasks.filter(function(x){ return isLate(x)&&x.follow; }).sort(function(a,b){ return a.due-b.due; });
-    return mine.concat(fol);
+    return mine.concat(fol).concat(st.tasks.filter(hold30));
   }
   function load(k){ var d=DAYS[k]; return LOAD0[k]+st.tasks.filter(function(x){ return !x.gone&&!x.done&&x.due&&same(x.due,d)&&!x.follow; }).length; }
   function lightest(){ var b=0; for(var k=1;k<DAYS.length;k++) if(load(k)<load(b)) b=k; return b; }
@@ -648,7 +660,7 @@
   function reset(view){
     st=fresh(); st.view=view||"today";
     st.queue=lateList().slice(0,BATCH).map(function(x){ return x.id; });
-    var v=st.view; if(v!=="today") st.view="card";
+    var v=st.view; if(v!=="today"&&v!=="afterMeet") st.view="card"; if(v==="afterMeet") st.view="today";
     if(v==="timer"){ startTimer(byId(1),2,null,"start",84); st.focusSec=36; }
     if(v==="timerEnd"||v==="timerStop"){ startTimer(byId(1),2,null,"start",0); var tt=st.timer; tt.over=true; tt.extra=v==="timerEnd"?42:132; tt.spent=120+tt.extra; st.focusSec=tt.spent; if(v==="timerStop") st.stopNote=true; }
     if(v==="split"){ st.i=1; st.sub="split"; }
@@ -656,16 +668,21 @@
     if(v==="wait"){ st.i=2; st.sub="wait"; }
     if(v==="ask"){ st.i=3; }
     if(v==="drop"){ st.i=1; st.sub="drop"; }
+    if(v==="hold"){ st.queue=lateList().slice(BATCH).map(function(x){ return x.id; }); st.i=2; st.sub="hold"; }  // 팔로업(남을 기다리는 일) 보류
+    if(v==="afterMeet"||v==="afterCard"){ st.after={title:"IT 개발팀 주간 점검",p:"자동차 사고접수 개편",ids:[12,13]}; st.view=v==="afterMeet"?"today":"card"; if(v==="afterCard"){ st.queue=[12,13]; st.mode="after"; } }
+    if(v==="hold30"){ st.queue=[14]; st.i=0; st.mode="hold30"; }
+    if(v==="hold"||v==="afterCard"||v==="hold30"){ st.preset=v; st.presetI=st.i; }
     if(v==="follow"){ st.queue=lateList().slice(BATCH).map(function(x){ return x.id; }); st.i=2; }
     if(v==="ask"||v==="follow"){ st.preset=v; st.presetI=st.i; }
     if(v==="done"){ // 가짜 결정 5개: ① 2분 → 끝 ② 나누고 날짜 ③ 2분 → 여기까지 ④ 이미 끝 ⑤ 날짜 다시
       var q=st.queue.map(byId);
       q[0].done=true; q[1].subs=3; q[1].due=DAYS[1]; q[1].next=q[1].pieces[0]; q[2].due=TODAY; q[2].next=q[2].pieces[1]; q[3].done=true; q[4].due=DAYS[0]; q[4].next=q[4].step;
-      st.i=st.queue.length; st.tally={start:2,split:1,later:1,wait:0,drop:0,done:1}; st.finished=2; st.focusSec=9*60; }
+      st.i=st.queue.length; st.tally={start:2,split:1,later:1,wait:0,hold:0,drop:0,done:1}; st.finished=2; st.focusSec=9*60; }
     render();
   }
 
   function dueChip(x){
+    if(x.held) return '<span class="dchip">보류 · '+md(x.heldAt)+'부터</span>';
     if(!x.due) return '<span class="dchip">기한 없음</span>';
     var n=diff(x.due,TODAY);
     if(isLate(x)) return '<span class="dchip">'+md(x.due)+' · '+(x.follow?n+'일째 기다림':n+'일 지남')+'</span>';
@@ -684,12 +701,14 @@
   // ① 오늘 탭 — '지연'(빨강) 대신 '다시 정할 일'(차분한 색), 맨 위에 비서 한 줄
   function renderToday(){
     var mine=st.tasks.filter(function(x){ return isLate(x)&&!x.follow; }).sort(function(a,b){ return a.due-b.due; });
-    var todays=st.tasks.filter(function(x){ return !x.gone&&!x.done&&!x.follow&&x.due&&same(x.due,TODAY); });
-    var fol=st.tasks.filter(function(x){ return !x.gone&&!x.done&&x.follow&&x.due&&diff(x.due,TODAY)>=0; }).sort(function(a,b){ return a.due-b.due; });
+    var todays=st.tasks.filter(function(x){ return !x.gone&&!x.done&&!x.held&&!x.follow&&x.due&&same(x.due,TODAY); });
+    var fol=st.tasks.filter(function(x){ return !x.gone&&!x.done&&!x.held&&x.follow&&x.due&&diff(x.due,TODAY)>=0; }).sort(function(a,b){ return a.due-b.due; });
     var all=lateList().length, take=Math.min(BATCH,all);
     var h='<div class="pg-h"><h2>오늘</h2><span class="hand">오늘 챙길 것만 모았어요</span><span class="sp"></span><button class="ib">'+I.search+'</button><button class="ib">'+I.more+'</button></div>'+
       '<div class="pg-sub">11월 18일 (수) · 모든 프로젝트 · 확정 상태 기준</div>';
-    if(all) h+='<div class="secb"><span class="av">'+I.sec+'</span><div class="tx"><span class="who">비서</span>다시 정할 일이 <b>'+all+'개</b> 있어요. '+(all>take?'오래된 <b>'+take+'개</b>만':'<b>'+take+'개</b>')+' 같이 볼까요? 한 장에 1분이면 돼요.<br><button class="go" id="goBtn">같이 보기 ›</button></div></div>';
+    var af=st.after&&st.after.ids.filter(function(id){ var y=byId(id); return y.held&&!y.done&&!y.gone; });
+    if(af&&af.length&&!st.afterSeen) h+='<div class="secb"><span class="av">'+I.sec+'</span><div class="tx"><span class="who">비서</span>‘'+esc(st.after.title)+'’ 끝났어요. 보류했던 <b>'+af.length+'개</b>, 정해졌나요?<br><button class="go" id="afterBtn">같이 보기 ›</button></div></div>';
+    else if(all) h+='<div class="secb"><span class="av">'+I.sec+'</span><div class="tx"><span class="who">비서</span>다시 정할 일이 <b>'+all+'개</b> 있어요. '+(all>take?'오래된 <b>'+take+'개</b>만':'<b>'+take+'개</b>')+' 같이 볼까요? 한 장에 1분이면 돼요.<br><button class="go" id="goBtn">같이 보기 ›</button></div></div>';
     h+='<div class="tcard"><div class="ch"><h3>오늘 할 일</h3><span class="n">'+(mine.length+todays.length)+'건</span><a href="#">다음 7일 · 전체 →</a></div>';
     if(mine.length) h+='<div class="sh">다시 정할 일 '+mine.length+'</div>'+mine.map(row).join("");
     if(todays.length) h+='<div class="sh">오늘 '+todays.length+'</div>'+todays.map(row).join("");
@@ -698,10 +717,11 @@
     document.getElementById("screen").innerHTML=h;
     document.getElementById("bottom").innerHTML='<div class="inbar2"><span class="tx">할 일 추가 — 내일 3시, #프로젝트</span><button class="add">추가</button></div>';
     on("goBtn",startCleanup);
+    on("afterBtn",function(){ st.afterSeen=true; st.queue=af.slice(); st.mode="after"; st.i=0; st.sub=null; st.log=[]; for(var k in st.tally) st.tally[k]=0; st.view="card"; render(); });
   }
   function startCleanup(){
     st.queue=lateList().slice(0,BATCH).map(function(x){ return x.id; });
-    st.i=0; st.sub=null; st.log=[]; for(var k in st.tally) st.tally[k]=0; st.finished=0; st.focusSec=0; st.view="card"; render();
+    st.mode=null; st.i=0; st.sub=null; st.log=[]; for(var k in st.tally) st.tally[k]=0; st.finished=0; st.focusSec=0; st.view="card"; render();
   }
 
   // ② 결정 카드
@@ -728,6 +748,13 @@
     else if(st.sub==="later") h+=laterPanel(x);
     else if(st.sub==="wait") h+=waitPanel(x);
     else if(st.sub==="drop") h+=dropPanel(x);
+    else if(st.sub==="hold") h+=holdPanel(x);
+    else if(x.held){
+      var hs=st.mode==="after"?'<span class="fact">‘'+esc(st.after.title)+'’에서 어떻게 됐어요?</span>'
+        :'<span class="fact">보류한 지 30일 지났어요. 그동안 ‘'+esc(x.p)+'’ 회의에서 다루지 못했어요.</span>';
+      if(x.holdNote) hs+='<div class="q"><small>보류할 때 적은 것 · '+md(x.heldAt)+'</small>“'+esc(x.holdNote)+'”</div>';
+      h+=bubble(hs)+'<div class="chips" style="margin-top:12px">'+[["resume","다시 진행"],["hold","계속 보류"],["drop","이제 필요 없어요"]].map(function(c){ return '<button class="chip" data-c="'+c[0]+'">'+c[1]+'</button>'; }).join("")+'</div>';
+    }
     else {
       h+=cardBubble(x)+
         '<div class="startw"><div class="lenseg"><button data-len="2" class="'+(st.len===2?'on':'')+'">2분</button><button data-len="5" class="'+(st.len===5?'on':'')+'">5분</button></div>'+
@@ -744,12 +771,15 @@
   }
   function chips(x){
     var list=x.follow
-      ? [["done","받았어요"],["wait","다시 챙길 날"],["drop","이제 필요 없어요"]]
-      : [["done","이미 끝냈어요"],["split","너무 커요"],["wait","남을 기다려요"],["later","오늘은 못 해요"],["drop","이제 필요 없어요"]];
+      ? [["done","받았어요"],["wait","다시 챙길 날"],["hold","회의 때 다시"],["drop","이제 필요 없어요"]]
+      : [["done","이미 끝냈어요"],["split","너무 커요"],["wait","남을 기다려요"],["later","오늘은 못 해요"],["hold","회의 때 다시"],["drop","이제 필요 없어요"]];
+    // 회의 때 다시: 프로젝트·반복실행이 있고 반복 할 일이 아닐 때만
+    if(!x.p||x.rep) list=list.filter(function(c){ return c[0]!=="hold"; });
     return list.map(function(c){ var rec=x.rec===c[0]; return '<button class="chip'+(rec?' rec':'')+'" data-c="'+c[0]+'">'+c[1]+(rec?'<small>추천</small>':'')+'</button>'; }).join("");
   }
   function chipAct(x,c){
     if(c==="done"){ var b=snap(x); x.done=true; st.finished++; decide(x,"done",b); snack((x.follow?"받은 걸로":"끝난 걸로")+" 표시했어요 · "+short(x.t),true); return; }
+    if(c==="resume") c=x.follow?"wait":"later";
     st.sub=c; if(c==="wait"){ st.waitWho=x.who||x.waitWho||null; st.waitWhen=0; } if(c==="later") st.laterSel=null; render();
   }
 
@@ -795,6 +825,16 @@
       '<div class="say" style="font-weight:500;color:var(--muted);font-size:13px">내려놓은 일은 기록으로 남아서 나중에 되살릴 수 있어요.</div>';
     return bubble(s)+'<div class="subp"><div class="rowbtns"><button class="g" id="backBtn">‹ 돌아가기</button><button class="p" id="dpOk">내려놓기</button></div></div>';
   }
+  // ⑫ 회의 때 다시(DEC-115) — 날짜가 아니라 다시 꺼낼 때(그 프로젝트 회의)를 정한다
+  function holdPanel(x){
+    var again=x.held, note=st.holdNote[x.p]!=null?st.holdNote[x.p]:(x.holdNote||"");
+    var s=again?'<span class="fact">계속 보류할게요. 다음 ‘'+esc(x.p)+'’ 회의 때 다시 꺼내 드리고, 30일 뒤에 한 번 더 물어볼게요.</span>'
+      :'<span class="fact">‘'+esc(x.p)+'’ 회의가 캘린더에 잡히면 회의 1시간 전 브리핑의 ‘정할 것’에 꺼내 드릴게요. 그때까지 오늘 탭에서 빠져요.</span>';
+    return bubble(s)+'<div class="subp"><div class="lbl">무엇이 정해졌나요? <span style="font-weight:500;color:var(--muted)">(선택)</span></div>'+
+      '<input class="hin" id="holdIn" maxlength="200" placeholder="예: 전세버스 쪽 무기한 연기" value="'+esc(note)+'">'+
+      '<div class="note2">30일 동안 회의가 없으면 한 번 다시 물어볼게요.</div>'+
+      '<div class="rowbtns"><button class="g" id="backBtn">‹ 돌아가기</button><button class="p" id="hdOk">'+(again?'계속 보류':'회의 때 다시 보기')+'</button></div></div>';
+  }
   function bindSub(x){
     on("backBtn",function(){ st.sub=null; render(); });
     on("toSplit",function(){ st.sub="split"; render(); });
@@ -803,15 +843,20 @@
     document.querySelectorAll("[data-day]").forEach(function(b){ b.onclick=function(){ st.laterSel=+b.getAttribute("data-day"); render(); }; });
     on("ltOk",function(){
       var k=st.laterSel==null?lightest():st.laterSel, b=snap(x);
-      x.due=DAYS[k]; x.moves++; x.next=x.step; decide(x,x.splitNow?"split":"later",b);
+      x.due=DAYS[k]; x.held=false; x.moves++; x.next=x.step; decide(x,x.splitNow?"split":"later",b);
       snack(md(DAYS[k])+"에 하기로 · 그날 오전 9시에 '"+short(x.next,10)+"'부터 알려 드릴게요",true);
     });
     document.querySelectorAll("[data-who]").forEach(function(b){ b.onclick=function(){ st.waitWho=b.getAttribute("data-who"); render(); }; });
     document.querySelectorAll("[data-when]").forEach(function(b){ b.onclick=function(){ st.waitWhen=+b.getAttribute("data-when"); render(); }; });
     on("wtOk",function(){
       var b=snap(x), d=DAYS[st.waitWhen];
-      x.follow=true; x.who=x.who||st.waitWho||"데이터 담당"; x.due=d; decide(x,"wait",b);
+      x.follow=true; x.held=false; x.who=x.who||st.waitWho||"데이터 담당"; x.due=d; decide(x,"wait",b);
       snack((b.follow?"":"팔로업으로 옮겼어요 · ")+md(d)+" 오전에 "+x.who+" 챙기라고 알려 드릴게요",true);
+    });
+    on("hdOk",function(){
+      var b=snap(x), n=(document.getElementById("holdIn").value||"").trim();
+      st.holdNote[x.p]=n; x.held=true; x.holdNote=n; x.heldAt=TODAY; x.due=null; x.time=null; decide(x,"hold",b);
+      snack("보류했어요 · 다음 ‘"+short(x.p,10)+"’ 회의 때 꺼내 드릴게요",true);
     });
     on("dpOk",function(){ var b=snap(x); x.gone=true; decide(x,"drop",b); snack("내려놓았어요 · "+short(x.t),true); });
   }
@@ -880,18 +925,18 @@
   function finishTimer(x,b){ var kind=st.timer.kind; st.timer=null; st.stopNote=false; decide(x,kind,b); }
 
   // 결정 기록·되돌리기
-  function snap(x){ return {x:x,due:x.due,time:x.time,done:x.done,gone:x.gone,follow:x.follow,who:x.who,moves:x.moves,subs:x.subs,next:x.next,splitNow:x.splitNow,finished:st.finished}; }
+  function snap(x){ return {x:x,due:x.due,time:x.time,done:x.done,gone:x.gone,follow:x.follow,who:x.who,moves:x.moves,subs:x.subs,next:x.next,splitNow:x.splitNow,held:x.held,holdNote:x.holdNote,heldAt:x.heldAt,finished:st.finished}; }
   function decide(x,kind,b){ st.tally[kind]++; st.log.push({kind:kind,b:b}); st.i++; st.sub=null; x.splitNow=false; render(); }
   function undo(){
     var l=st.log.pop(); if(!l) return; var b=l.b, x=b.x;
-    ["due","time","done","gone","follow","who","moves","subs","next","splitNow"].forEach(function(k){ x[k]=b[k]; });
+    ["due","time","done","gone","follow","who","moves","subs","next","splitNow","held","holdNote","heldAt"].forEach(function(k){ x[k]=b[k]; });
     st.finished=b.finished; st.tally[l.kind]--; st.i--; st.view="card"; render();
   }
 
   // ⑪ 결정 끝 — 미룬 개수가 아니라 결정한 개수
   function renderDone(){
     var t=st.tally, n=st.queue.length, left=lateList().length;
-    var cells=[["시작함",t.start],["나눔",t.split],["날짜 다시",t.later],["기다림",t.wait],["내려놓음",t.drop],["끝남",t.done]];
+    var cells=[["시작함",t.start],["나눔",t.split],["날짜 다시",t.later],["기다림",t.wait],["보류",t.hold],["내려놓음",t.drop],["끝남",t.done]];
     var h='<div class="grip"></div><div class="fin"><span class="hand">'+n+'개를 결정했어요!</span><div class="of">집중한 시간 '+Math.round(st.focusSec/60)+'분 · 끝낸 일 '+st.finished+'개</div><div class="tally">'+
       cells.map(function(c){ return '<div class="'+(c[1]?'':'z')+'"><b>'+c[1]+'</b>'+c[0]+'</div>'; }).join("")+'</div>'+
       bubble(left?'<span class="fact">남은 '+left+'개는 다음에 오늘 탭에서 다시 같이 봐요. 오늘은 여기까지 해도 충분해요.</span>':'<span class="fact">다시 정할 일이 하나도 없어요. 이제 오늘 할 일에만 집중하면 돼요.</span>')+
@@ -913,8 +958,9 @@
     document.getElementById("sheet").innerHTML="";
     if(st.view==="card") renderCard();
     renderFocus();
-    var v=st.timer?(st.stopNote?"timerStop":st.timer.over?"timerEnd":"timer"):st.view!=="card"?"today":st.i>=st.queue.length?"done":st.sub==="split"?"split":st.sub==="later"?"later":st.sub==="wait"?"wait":st.sub==="drop"?"drop":"card";
-    if(v==="card"&&st.preset&&st.i===st.presetI) v=st.preset;
+    var v=st.timer?(st.stopNote?"timerStop":st.timer.over?"timerEnd":"timer"):st.view!=="card"?"today":st.i>=st.queue.length?"done":st.sub==="split"?"split":st.sub==="later"?"later":st.sub==="wait"?"wait":st.sub==="drop"?"drop":st.sub==="hold"?"hold":"card";
+    if(v==="card"&&st.preset&&st.i===st.presetI&&!st.sub) v=st.preset;
+    if(v==="today"&&st.after&&!st.afterSeen) v="afterMeet";
     document.getElementById("viewSel").value=v;
   }
   document.getElementById("viewSel").onchange=function(e){ reset(e.target.value); location.hash=e.target.value; };

@@ -147,6 +147,8 @@ import com.workbrain.app.decide.DECIDE_BATCH
 import com.workbrain.app.decide.DecideSheet
 import com.workbrain.app.decide.FocusController
 import com.workbrain.app.decide.SecretaryBanner
+import com.workbrain.app.decide.afterMeetingText
+import com.workbrain.app.decide.decideBannerText
 import com.workbrain.app.decide.decideQueue
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -401,9 +403,11 @@ fun TodayScreen(nav: TodayNav) {
     }
     fun briefOff(e: CalEvent) = keepBrief(e, null, "이 제목 회의는 브리핑을 보여 주지 않아요 · 일정 줄을 누르면 다시 고를 수 있어요")
 
-    // 비서와 결정(DEC-111): 다시 정할 일(지연)을 5장씩. 열려 있는 동안 묶음은 그대로 둔다
+    // 비서와 결정(DEC-111): 다시 정할 일(지연 + 30일 지난 보류)을 5장씩. 열려 있는 동안 묶음은 그대로 둔다
     val decideAll = decideQueue(all, today)
-    var deciding by remember { mutableStateOf<List<TaskRow>?>(null) }
+    var deciding by remember { mutableStateOf<DecideBatch?>(null) }
+    // 회의 뒤 묻기(DEC-115 ③): 오늘 끝난 회의에 이어진 곳에 회의 전에 보류한 일이 있으면 그날 비서가 먼저 묻는다
+    val after = brief.afterMeetingOf(todayEvents.events, now)
     // 집중이 끝나면(앱을 다시 열어 끝낸 것 포함) 다시 읽는다. 서랍이 닫혀 있으면 결과는 위 띠로
     LaunchedEffect(Unit) {
         FocusController.finished.collect { r ->
@@ -457,9 +461,20 @@ fun TodayScreen(nav: TodayNav) {
             PlanDayCard(today, nav.openWorkPlan, Modifier.padding(bottom = 12.dp))
             CostWarn(budget, cost, nav.openMore)
             message?.let { (text, tone) -> Banner(text, tone, Modifier.padding(bottom = 12.dp)) }
-            // 비서가 먼저 말 걸기(목업 ①): 다시 정할 일이 있을 때만
-            if (decideAll.isNotEmpty() && !selection.active) {
-                SecretaryBanner(decideAll.size, Modifier.padding(bottom = 16.dp)) { deciding = decideAll.take(DECIDE_BATCH) }
+            // 비서가 먼저 말 걸기(목업 ① · ⑬): 한 줄만. 회의가 끝난 뒤 보류했던 일을 물을 게 있으면 그것, 열고 나면 '다시 정할 일'
+            if (!selection.active) {
+                val a = after
+                if (a != null) {
+                    SecretaryBanner(afterMeetingText(a.event.title, a.tasks.size), Modifier.padding(bottom = 16.dp)) {
+                        // 열었으면 그 회의는 다시 묻지 않는다(닫아도 — 다음 회의나 30일 때 다시)
+                        BriefStore.markAsked(context, a.event.id, today)
+                        // 브리핑 쪽 할 일에는 곳 이름이 안 붙어 있어 오늘 탭 목록의 같은 할 일로(카드 머리 곳 이름·'회의 때 다시' 글)
+                        val rows = all.associateBy { it.id }
+                        deciding = DecideBatch(a.tasks.map { rows[it.id] ?: it }, meeting = a.event.title)
+                    }
+                } else if (decideAll.isNotEmpty()) {
+                    SecretaryBanner(decideBannerText(decideAll.size), Modifier.padding(bottom = 16.dp)) { deciding = DecideBatch(decideAll.take(DECIDE_BATCH)) }
+                }
             }
 
             // 회의 전 브리핑(DEC-114): 시작 1시간 전 ~ 끝날 때까지 오늘 일정 카드 위. 못 찾은 회의는 한 줄 [고르기]·[안 보기]
@@ -550,16 +565,17 @@ fun TodayScreen(nav: TodayNav) {
         }
     }
     deciding?.let { batch ->
-        key(batch.map { it.id }) {
+        key(batch.tasks.map { it.id }) {
             DecideSheet(
-                queue = batch, allTasks = all,
+                queue = batch.tasks, allTasks = all,
                 childrenOf = { id -> shownPara?.subtasksOf(id).orEmpty() },
                 placeOf = { t -> placeOf(t)?.name },
                 parentTitleOf = { id -> shownPara?.tasks?.firstOrNull { it.id == id }?.title ?: "상위 할 일" },
                 usedNames = usedNamesOf(all), calendarAsk = calendarAsk, remaining = decideAll.size,
-                onMore = { deciding = decideAll.take(DECIDE_BATCH) },
+                onMore = { deciding = DecideBatch(decideAll.take(DECIDE_BATCH)) },
                 onChanged = { scope.launch { load() } },
                 onDismiss = { deciding = null },
+                meeting = batch.meeting,
             )
         }
     }
@@ -594,6 +610,9 @@ fun TodayScreen(nav: TodayNav) {
     }
     if (moving) MoveTargetSheet(selection.ids.size, places, onDismiss = { moving = false }, onPick = ::moveSelected)
 }
+
+/** 비서 결정 서랍에 한 번에 여는 카드들. meeting = 회의 뒤 묻기로 열었으면 그 회의 제목(DEC-115 ③) */
+private data class DecideBatch(val tasks: List<TaskRow>, val meeting: String? = null)
 
 private fun placeOf(t: TaskRow): Place? = when {
     t.projectId != null && t.project != null -> Place(PlaceType.PROJECT, t.projectId, t.project.name)

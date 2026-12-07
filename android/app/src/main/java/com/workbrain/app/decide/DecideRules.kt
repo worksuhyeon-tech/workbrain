@@ -4,6 +4,8 @@ import com.workbrain.app.data.DecisionKind
 import com.workbrain.app.data.SecretaryCard
 import com.workbrain.app.data.TaskRow
 import com.workbrain.app.tasks.dueDay
+import com.workbrain.app.tasks.heldInstant
+import com.workbrain.app.tasks.holdStale
 import com.workbrain.app.tasks.isLate
 import com.workbrain.app.ui.SEOUL
 import kotlinx.serialization.Serializable
@@ -31,15 +33,17 @@ private val DOW = arrayOf("월", "화", "수", "목", "금", "토", "일")
 fun mdLabel(d: LocalDate): String = "${d.monthValue}/${d.dayOfMonth}(${DOW[d.dayOfWeek.value - 1]})"
 
 /**
- * 다시 정할 일 줄: 내 할 일 오래된 순 → 팔로업(남이 맡은 일). 기한이 지났는데 안 끝난 것.
- * 상위가 함께 밀린 하위는 상위 카드에서 다루므로 뺀다(하위만 밀렸으면 그 하위가 한 장)
+ * 다시 정할 일 줄: 내 할 일 오래된 순 → 팔로업(남이 맡은 일) → 30일 지난 보류(오래 보류한 것부터, DEC-115 ①).
+ * 지연 = 기한이 지났는데 안 끝난 것. 상위가 함께 밀린 하위는 상위 카드에서 다루므로 뺀다(하위만 밀렸으면 그 하위가 한 장).
+ * 보류한 일은 기한이 없어 지연에 들지 않고, 30일이 지나야 다시 들어온다
  */
 fun decideQueue(tasks: List<TaskRow>, today: LocalDate): List<TaskRow> {
     val late = tasks.filter { isLate(it, today) }
     val lateIds = late.map { it.id }.toSet()
     val cards = late.filter { it.parentId == null || it.parentId !in lateIds }
     val order = compareBy<TaskRow>({ dueDay(it) }, { it.createdAt.orEmpty() })
-    return cards.filter { it.ownerKind != "other" }.sortedWith(order) + cards.filter { it.ownerKind == "other" }.sortedWith(order)
+    val stale = tasks.filter { holdStale(it, today) }.sortedBy { heldInstant(it) }
+    return cards.filter { it.ownerKind != "other" }.sortedWith(order) + cards.filter { it.ownerKind == "other" }.sortedWith(order) + stale
 }
 
 /** 기한이 지난 날수(기한 없으면 null) */

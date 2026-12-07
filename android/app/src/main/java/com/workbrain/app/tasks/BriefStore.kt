@@ -16,7 +16,7 @@ import java.time.LocalDate
 
 /**
  * 회의 전 브리핑 상태(DEC-114, Design §3.22): 같은 제목 회의 → 프로젝트 기억(서버 0046), 프로젝트별 승인 회의록 결정·안 정한 것(5분 기억),
- * 오늘 닫은 브리핑(이 기기에만 — '그 회의만 닫기'라 다른 기기와 맞출 일이 아님)
+ * 오늘 닫은 브리핑과 회의 뒤 비서가 이미 물은 회의(DEC-115 ③, 이 기기에만 — 그날 그 회의 일이라 다른 기기와 맞출 일이 아님)
  */
 object BriefStore {
     /** 프로젝트 하나의 승인 회의록 읽기 */
@@ -27,7 +27,12 @@ object BriefStore {
     }
 
     /** memory null = 아직 못 읽음(짐작은 기억 없이 한다) */
-    data class State(val memory: Map<String, BriefMemory>? = null, val notes: Map<String, Notes> = emptyMap(), val closed: Set<String> = emptySet())
+    data class State(
+        val memory: Map<String, BriefMemory>? = null,
+        val notes: Map<String, Notes> = emptyMap(),
+        val closed: Set<String> = emptySet(),
+        val asked: Set<String> = emptySet(),
+    )
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state
@@ -73,12 +78,14 @@ object BriefStore {
         }
     }
 
-    // ── 오늘 닫은 브리핑(일정 번호 + 날짜). 다른 날 것은 읽을 때 버린다 ──
+    // ── 오늘 닫은 브리핑·회의 뒤 물은 회의(일정 번호 + 날짜). 다른 날 것은 읽을 때 버린다 ──
 
     fun loadClosed(context: Context, today: LocalDate) {
-        val kept = prefs(context).getStringSet(CLOSED, emptySet()).orEmpty().filter { it.startsWith("$today|") }.toSet()
-        prefs(context).edit().putStringSet(CLOSED, kept).apply()
-        _state.update { it.copy(closed = kept) }
+        fun todayOnly(key: String) = prefs(context).getStringSet(key, emptySet()).orEmpty().filter { it.startsWith("$today|") }.toSet()
+        val closed = todayOnly(CLOSED)
+        val asked = todayOnly(ASKED)
+        prefs(context).edit().putStringSet(CLOSED, closed).putStringSet(ASKED, asked).apply()
+        _state.update { it.copy(closed = closed, asked = asked) }
     }
 
     fun close(context: Context, eventId: String, today: LocalDate) {
@@ -87,10 +94,18 @@ object BriefStore {
         _state.update { it.copy(closed = next) }
     }
 
+    /** 회의 뒤 묻기를 열었으면 그 회의는 다시 묻지 않는다(닫아도 — 다음 회의나 30일 때 다시) */
+    fun markAsked(context: Context, eventId: String, today: LocalDate) {
+        val next = _state.value.asked + briefClosedKey(eventId, today)
+        prefs(context).edit().putStringSet(ASKED, next).apply()
+        _state.update { it.copy(asked = next) }
+    }
+
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private const val PREFS = "meeting_brief"
     private const val CLOSED = "closed"
+    private const val ASKED = "after_asked"
     private const val TAG = "WbBrief"
 }
 

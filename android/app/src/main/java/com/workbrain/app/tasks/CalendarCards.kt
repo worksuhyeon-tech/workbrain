@@ -353,11 +353,14 @@ class CalendarDeleteAsk {
     var pending by mutableStateOf<Pair<String, (Boolean) -> Unit>?>(null)
         private set
 
-    /** tasks = 지우는 할 일 전부(하위 포함). run(deleteEvents)은 답한 뒤에만 — 창을 닫으면 지우지 않는다 */
-    fun confirm(tasks: List<TaskRow>, run: (deleteEvents: Boolean) -> Unit) {
+    /**
+     * tasks = 지우는 할 일 전부(하위 포함). run(deleteEvents)은 답한 뒤에만 — 창을 닫으면 지우지 않는다.
+     * text = 지우기가 아닌 때의 설명(회의 때 다시로 기한을 지울 때, DEC-115). 없으면 지우기 설명
+     */
+    fun confirm(tasks: List<TaskRow>, text: String? = null, run: (deleteEvents: Boolean) -> Unit) {
         val links = CalendarStore.state.value.links
         val linked = tasks.filter { it.id in links }
-        if (linked.isEmpty()) run(false) else pending = askDeleteText(linked.map { it.title }, tasks.size) to run
+        if (linked.isEmpty()) run(false) else pending = (text ?: askDeleteText(linked.map { it.title }, tasks.size)) to run
     }
 
     fun clear() {

@@ -72,8 +72,9 @@ fun isEarlierDone(t: TaskRow, today: LocalDate): Boolean {
     return doneDay.isBefore(today)
 }
 
-/** 목업 기한 칩 글자: 기한 없음 / '다음 주 · 확인 필요' / (지연 · )오늘·M/d( HH:mm) */
+/** 목업 기한 칩 글자: 기한 없음 / '다음 주 · 확인 필요' / (지연 · )오늘·M/d( HH:mm) / '보류 · 12/7부터'(DEC-115, 기한이 없음) */
 private fun rowDue(t: TaskRow, today: LocalDate): String {
+    if (t.held) return listOfNotNull("보류", holdSince(t)).joinToString(" · ")
     if (t.dueAmbiguous && t.dueDate == null && t.dueTime == null) return "${t.dueText ?: "모호"} · 확인 필요"
     val day = dueDay(t) ?: return "기한 없음"
     val label = if (day == today) "오늘" else "${day.monthValue}/${day.dayOfMonth}"
@@ -174,6 +175,10 @@ fun TaskLine(
                     }
                     RecipientsChip(t.recipients, if (selecting) onSelect else if (readOnly) null else onRecipients ?: onOpen)
                 }
+            }
+            // 보류할 때 적은 것(DEC-115) — 모든 할 일·프로젝트 상세의 접힌 '보류' 줄에서 왜 멈췄는지 보이게
+            t.holdNote?.takeIf { t.held && it.isNotBlank() }?.let {
+                Text(it, fontSize = 12.sp, color = Wb.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
             }
             nextStep?.let {
                 Text("→ 다음: $it", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Wb.colors.primary,

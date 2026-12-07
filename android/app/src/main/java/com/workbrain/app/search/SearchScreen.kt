@@ -354,7 +354,7 @@ private fun ResultCard(rows: List<SearchRow>, q: String, selectedRecordId: Strin
 }
 
 /**
- * 목업 .res: 종류 칩 · 제목(강조) · 완료·보관됨 칩 / 조각(강조) / 📁 곳 · 날짜 · 초안 · 원본 음성 만료.
+ * 목업 .res: 종류 칩 · 제목(강조) · 완료·보류·보관됨 칩 / 조각(강조) / 📁 곳 · 날짜 · 초안 · 원본 음성 만료.
  * 제목은 칩 바로 뒤에서 남은 폭 안에 줄바꿈한다(11/12 사용자: 긴 할 일 제목이 칩 다음 줄로 떨어져 칩 혼자 한 줄을 차지했음).
  * '초안'은 눈에 띄는 칩 대신 날짜 뒤 회색 작은 글씨(같은 날 사용자 요청)
  */
@@ -378,6 +378,8 @@ private fun ResultRow(row: SearchRow, q: String, selected: Boolean, onOpen: (Sea
                 modifier = Modifier.weight(1f, fill = false).padding(start = 8.dp),
             )
             if (row.done) WbChip("완료", Tone.Mute, Modifier.padding(start = 8.dp, top = 1.dp))
+            // 회의 때 다시로 보류한 할 일(DEC-115): 오늘 탭에 안 보이는 까닭
+            if (row.held) WbChip("보류", Tone.Mute, Modifier.padding(start = 8.dp, top = 1.dp))
             if (row.archived) WbChip("보관됨", Tone.Mute, Modifier.padding(start = 8.dp, top = 1.dp))
         }
         row.snippet?.let { s ->

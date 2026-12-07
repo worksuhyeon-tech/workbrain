@@ -199,6 +199,8 @@ class GuidelineRejected(reason: String) : Exception(reason)
     /** 보관한 곳의 할 일 · 보관한 자료 */
     val archived: Boolean = false,
     @SerialName("audio_expired") val audioExpired: Boolean = false,
+    /** 보류한 할 일(DEC-115). 검색 함수가 주지 않아 앱이 따로 읽어 채운다 */
+    val held: Boolean = false,
 )
 
 /** 회의록 문서: 섹션마다 글줄과 (있으면) 표. 서버 document.ts의 MinutesDocument와 같은 모양 */
@@ -273,8 +275,12 @@ data class Transcript(val content: String, val segments: List<TranscriptSegment>
     @SerialName("remind_before_min") val remindBeforeMin: Int? = null,
     /** 반복(DEC-109, 0044): RRULE 일부('FREQ=WEEKLY'…). null = 반복 안 함. 완료하면 서버가 다음 회차를 새 할 일로 만들고 이 칸을 비운다 */
     @SerialName("repeat_rule") val repeatRule: String? = null,
+    /** 회의 때 다시(DEC-115, 0047): 보류한 때와 그때 적은 것. 보류하면 기한이 없고, 기한을 정하거나 끝내면 서버가 비운다 */
+    @SerialName("held_at") val heldAt: String? = null,
+    @SerialName("hold_note") val holdNote: String? = null,
 ) {
     val done: Boolean get() = status == "done"
+    val held: Boolean get() = heldAt != null
     val isSubtask: Boolean get() = parentId != null
     val placeName: String? get() = project?.name ?: area?.name
 }
@@ -620,14 +626,24 @@ object Server {
      * 검색(FR-13, DEC-98): 서버가 내 것(RLS)에서 글자로 찾아 종류마다 최신 30건씩 준다. AI를 쓰지 않아 비용 0원.
      * q는 두 글자 이상(미만이면 서버가 빈 결과), 곳은 프로젝트·반복실행 중 하나만, kinds가 null이면 모든 종류
      */
-    suspend fun search(q: String, place: Place?, since: java.time.Instant?, kinds: List<String>?): List<SearchRow> =
-        db.postgrest.rpc("wb_search", buildJsonObject {
+    suspend fun search(q: String, place: Place?, since: java.time.Instant?, kinds: List<String>?): List<SearchRow> {
+        val rows = db.postgrest.rpc("wb_search", buildJsonObject {
             put("p_q", q)
             put("p_project", place?.takeIf { it.type == PlaceType.PROJECT }?.let { JsonPrimitive(it.id) } ?: JsonNull)
             put("p_area", place?.takeIf { it.type == PlaceType.AREA }?.let { JsonPrimitive(it.id) } ?: JsonNull)
             put("p_since", since?.let { JsonPrimitive(it.toString()) } ?: JsonNull)
             put("p_kinds", kinds?.let { JsonArray(it.map(::JsonPrimitive)) } ?: JsonNull)
         }).decodeList<SearchRow>()
+        // 보류한 할 일(DEC-115)은 줄에 '보류'를 붙인다. 검색 함수(0039)는 그대로 두고 찾은 할 일만 한 번 더 읽는다(못 읽으면 표시 없이)
+        val taskIds = rows.filter { it.kind == "task" && !it.done }.map { it.id }
+        if (taskIds.isEmpty()) return rows
+        val held = runCatching {
+            db.from("task").select(Columns.list("id")) {
+                filter { isIn("id", taskIds); filterNot("held_at", FilterOperator.IS, "null") }
+            }.decodeList<IdRow>().map { it.id }.toSet()
+        }.getOrDefault(emptySet())
+        return rows.map { if (it.id in held) it.copy(held = true) else it }
+    }
 
     suspend fun proposals(recordId: String): List<ProposalRow> {
         val tv = transcriptIds(recordId).ifEmpty { return emptyList() }
@@ -875,6 +891,40 @@ object Server {
                 eq("version", t.version)
             }
         }.decodeList<TaskRow>().firstOrNull()
+    }
+
+    /**
+     * 회의 때 다시(DEC-115, 0047): 보류한 때·메모를 쓴다. 보류면 기한·시각·알림을 함께 지운다 — 보류는 날짜가 아니라 '그곳 회의 때 다시 꺼내기'.
+     * heldAt이 null이면 보류만 비운다(되돌리기). 기한을 정하거나 끝내면 서버 트리거가 보류를 비우므로 따로 풀 일은 없다. 버전이 다르면 null
+     */
+    suspend fun setHold(t: TaskRow, heldAt: String?, note: String?): TaskRow? =
+        db.from("task").update(buildJsonObject {
+            put("held_at", heldAt?.let(::JsonPrimitive) ?: JsonNull)
+            put("hold_note", note?.let(::JsonPrimitive) ?: JsonNull)
+            if (heldAt != null) {
+                put("due_date", JsonNull)
+                put("due_time", JsonNull)
+                put("due_ambiguous", false)
+                put("due_text", JsonNull)
+                put("remind_before_min", JsonNull)
+            }
+            put("version", t.version + 1)
+        }) {
+            select()
+            filter {
+                eq("id", t.id)
+                eq("version", t.version)
+            }
+        }.decodeList<TaskRow>().firstOrNull()
+
+    /**
+     * 비서 결정 [되돌리기]: 그때 값으로(기한·담당·알림 + 보류). 기한을 되살리면 서버가 보류를 비우고,
+     * 기한 없이 보류였던 것은 보류한 때·메모를 다시 쓴다. 그새 지워졌거나 다른 기기에서 고쳤으면 그대로 둔다
+     */
+    suspend fun restoreTask(before: TaskRow) {
+        val cur = task(before.id) ?: return
+        val back = updateTask(cur, before.toEdit()) ?: return
+        if (back.heldAt != before.heldAt || back.holdNote != before.holdNote) setHold(back, before.heldAt, before.holdNote)
     }
 
     /**

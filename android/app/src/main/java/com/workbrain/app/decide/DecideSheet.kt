@@ -62,7 +62,13 @@ import com.workbrain.app.data.Server
 import com.workbrain.app.data.TaskRow
 import com.workbrain.app.data.toEdit
 import com.workbrain.app.tasks.CalendarDeleteAsk
+import com.workbrain.app.tasks.CalendarIntent
 import com.workbrain.app.tasks.CalendarStore
+import com.workbrain.app.tasks.HOLD_RECHECK_DAYS
+import com.workbrain.app.tasks.askSaveText
+import com.workbrain.app.tasks.canHold
+import com.workbrain.app.tasks.heldDay
+import com.workbrain.app.tasks.heldDays
 import com.workbrain.app.tasks.DueTabsDialog
 import com.workbrain.app.tasks.TaskDeletes
 import com.workbrain.app.tasks.repeatDoneNote
@@ -80,13 +86,14 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 /*
- * 비서와 결정 서랍(DEC-111, Design §3.21, 목업 workbrain-late-decide-android.html ②⑤~⑪).
+ * 비서와 결정 서랍(DEC-111, Design §3.21, 목업 workbrain-late-decide-android.html ②⑤~⑭).
  * 다시 정할 일을 한 번에 5장. 카드마다 비서가 사실을 말하고 첫 2분을 제안 → [N분 시작] = 바로 집중 타이머(FocusHost).
- * 손이 안 가면 다른 방법: 이미 끝냈어요 · 너무 커요 · 남을 기다려요 · 오늘은 못 해요 · 이제 필요 없어요.
+ * 손이 안 가면 다른 방법: 이미 끝냈어요 · 너무 커요 · 남을 기다려요 · 오늘은 못 해요 · 회의 때 다시(DEC-115) · 이제 필요 없어요.
+ * 보류한 일(회의가 끝난 뒤 · 30일 지남)은 다시 진행 · 계속 보류 · 이제 필요 없어요 중에 고른다.
  * 결정마다 바로 저장하고 다음 장으로. 아래 알림 [되돌리기]는 방금 한 것만.
  */
 
-private enum class Panel { SPLIT, LATER, WAIT, DROP }
+private enum class Panel { SPLIT, LATER, WAIT, HOLD, DROP }
 
 private const val NOTIFY_PERMISSION = Manifest.permission.POST_NOTIFICATIONS
 
@@ -104,6 +111,8 @@ fun DecideSheet(
     onMore: () -> Unit,
     onChanged: () -> Unit,
     onDismiss: () -> Unit,
+    /** 회의 뒤 묻기(DEC-115 ③)로 열었으면 그 회의 제목 — 보류 카드가 '‘제목’에서 어떻게 됐어요?'로 묻는다 */
+    meeting: String? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -123,6 +132,8 @@ fun DecideSheet(
     var focusMs by remember { mutableLongStateOf(0L) }
     // 나누고 날짜로 넘어간 할 일(그 결정은 '나눔'으로 남긴다)
     val laterFromSplit = remember { mutableStateMapOf<String, Boolean>() }
+    // 이번 정리에서 곳마다 보류할 때 적은 것 — 같은 이유로 여러 개를 보류할 때 다시 안 쓰게 미리 채운다(DEC-115)
+    val holdNotes = remember { mutableStateMapOf<String, String>() }
 
     // 비서 사실·제안을 한 번에(못 받으면 기기에 있는 사실만으로)
     LaunchedEffect(queue.map { it.id }) {
@@ -190,6 +201,49 @@ fun DecideSheet(
         }
     }
 
+    /**
+     * 회의 때 다시(DEC-115): 결정 '보류'를 남기고 기한·시각·알림을 지운 뒤 보류한 때·메모를 쓴다. 안 끝난 하위도 같은 때로 보류(기한 지움).
+     * 캘린더에 넣은 일정이 있으면 기한을 지울 때처럼 먼저 묻는다. again = 보류한 일을 계속 보류(보류한 때만 지금으로, 30일 다시 셈)
+     */
+    fun hold(t: TaskRow, note: String, again: Boolean) {
+        val text = note.trim().take(HOLD_NOTE_MAX)
+        val kids = if (again) emptyList() else childrenOf(t.id).filter { !it.done }
+        val linked = if (again) emptyList() else (listOf(t) + kids).filter { it.id in links }
+        val run = { cal: CalendarIntent ->
+            save {
+                val fresh = Server.task(t.id) ?: run { advance(DecisionKind.HOLD); return@save }
+                val freshKids = if (again) emptyList() else Decide.children(t.id).filter { !it.done }
+                val dec = Decide.decide(t.id, DecisionKind.HOLD)
+                val at = Instant.now().toString()
+                if (Server.setHold(fresh, at, text.ifEmpty { null }) == null) { Decide.undo(dec); error = CONFLICT_TEXT; return@save }
+                freshKids.forEach { k -> runCatching { Server.setHold(k, at, null) } }
+                val calIds = linked.map { it.id }
+                if (cal != CalendarIntent.NONE && calIds.isNotEmpty()) {
+                    runCatching { Server.calendarRemove(calIds, deleteEvent = cal == CalendarIntent.DELETE) }
+                    CalendarStore.refreshLater()
+                }
+                (t.projectId ?: t.areaId)?.let { holdNotes[it] = text }
+                advance(DecisionKind.HOLD)
+                announcer.show("보류했어요 · 다음 ‘${short(placeOf(t) ?: "그 곳", 10)}’ 회의 때 꺼내 드릴게요") {
+                    scope.launch {
+                        Server.restoreTask(fresh)
+                        freshKids.forEach { Server.restoreTask(it) }
+                        // 지운 일정은 기한을 되살린 뒤 다시 넣는다(남기기로 연결만 끊은 일정은 캘린더에 그대로 있음)
+                        if (cal == CalendarIntent.DELETE) calIds.forEach { runCatching { Server.calendarInsert(it) } }
+                        CalendarStore.refreshLater()
+                        Decide.undo(dec)
+                        back(DecisionKind.HOLD)
+                        onChanged()
+                    }
+                }
+            }
+        }
+        if (linked.isEmpty()) run(CalendarIntent.NONE)
+        else calendarAsk.confirm(linked, text = askSaveText(linked.first().title, hasDate = false)) { deleteEvents ->
+            run(if (deleteEvents) CalendarIntent.DELETE else CalendarIntent.UNLINK)
+        }
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -236,11 +290,28 @@ fun DecideSheet(
                 TaskBox(t, placeOf(t), t.parentId?.let(parentTitleOf), today)
 
                 when (panel) {
-                    null -> {
+                    // 보류한 일(회의가 끝난 뒤 · 30일 지남, DEC-115 ①③): 회의에서 어떻게 됐는지 묻는다
+                    null -> if (t.held) {
+                        SecretaryBubble(Modifier.padding(top = 12.dp)) {
+                            BubbleText(
+                                meeting?.let { "‘$it’에서 어떻게 됐어요?" }
+                                    ?: "보류한 지 ${heldDays(t, today) ?: HOLD_RECHECK_DAYS}일 지났어요. 그동안 ‘${placeOf(t) ?: "그 곳"}’ 회의에서 다루지 못했어요.",
+                            )
+                            t.holdNote?.takeIf { it.isNotBlank() }?.let { n ->
+                                QuoteBlock("보류할 때 적은 것" + (heldDay(t)?.let { " · ${mdLabel(it)}" } ?: ""), n)
+                            }
+                        }
+                        FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            // 다시 진행 = 내 할 일은 '오늘은 못 해요' 날짜 고르기, 팔로업은 '다시 챙길 날'(기한이 생기면 서버가 보류를 푼다)
+                            ChoiceChip("다시 진행", recommended = false) { panel = if (follow) Panel.WAIT else Panel.LATER }
+                            ChoiceChip("계속 보류", recommended = false) { panel = Panel.HOLD }
+                            ChoiceChip("이제 필요 없어요", recommended = false) { panel = Panel.DROP }
+                        }
+                    } else {
                         SecretaryBubble(Modifier.padding(top = 12.dp)) {
                             val facts = factsOf(t, card, today, calPassed, kids)
                             if (facts.isNotEmpty()) BubbleText(facts.joinToString(" "))
-                            card?.quote?.let { q -> QuoteBlock(q, card.source?.title) }
+                            card?.quote?.let { q -> QuoteBlock("회의에서 들은 말" + (card.source?.title?.let { " · $it" } ?: ""), q) }
                             sayFor(rec, follow)?.let { BubbleText(it, strong = true) }
                             aiNote(ai, card)?.let { BubbleText(it, muted = true) }
                             BubbleText("첫 2분은 이것부터 해 보면 어때요?", strong = true)
@@ -272,6 +343,8 @@ fun DecideSheet(
                                 if (!follow && !t.isSubtask) add(DecisionKind.SPLIT to "너무 커요")
                                 add(DecisionKind.WAIT to if (follow) "다시 챙길 날" else "남을 기다려요")
                                 if (!follow) add(DecisionKind.LATER to "오늘은 못 해요")
+                                // 회의가 다시 잡혀야 정할 수 있는 일(DEC-115): 곳이 있고 하위·반복이 아닐 때만
+                                if (canHold(t)) add(DecisionKind.HOLD to "회의 때 다시")
                                 add(DecisionKind.DROP to "이제 필요 없어요")
                             }
                             chips.forEach { (k, label) ->
@@ -295,6 +368,7 @@ fun DecideSheet(
                                         DecisionKind.SPLIT -> panel = Panel.SPLIT
                                         DecisionKind.WAIT -> panel = Panel.WAIT
                                         DecisionKind.LATER -> panel = Panel.LATER
+                                        DecisionKind.HOLD -> panel = Panel.HOLD
                                         DecisionKind.DROP -> panel = Panel.DROP
                                         DecisionKind.START -> Unit
                                     }
@@ -342,7 +416,7 @@ fun DecideSheet(
                                 val tail = if (remind) " · 그날 오전 9시에" + (what.takeIf { it.isNotBlank() }?.let { " ‘${short(it)}’부터" } ?: "") + " 알려 드릴게요" else ""
                                 announcer.show("${mdLabel(day)}에 하기로 했어요$tail") {
                                     scope.launch {
-                                        Server.task(t.id)?.let { cur -> Server.updateTask(cur, fresh.toEdit()) }
+                                        Server.restoreTask(fresh)
                                         subId?.let { id -> Server.task(id)?.let { Server.deleteTask(it) } }
                                         Decide.undo(dec)
                                         back(kind)
@@ -366,7 +440,7 @@ fun DecideSheet(
                                 advance(DecisionKind.WAIT)
                                 announcer.show((if (follow) "" else "팔로업으로 옮겼어요 · ") + "${mdLabel(day)} 오전 9시에 $who 챙기라고 알려 드릴게요") {
                                     scope.launch {
-                                        Server.task(t.id)?.let { cur -> Server.updateTask(cur, fresh.toEdit()) }
+                                        Server.restoreTask(fresh)
                                         Decide.undo(dec)
                                         back(DecisionKind.WAIT)
                                         onChanged()
@@ -374,6 +448,13 @@ fun DecideSheet(
                                 }
                             }
                         },
+                    )
+                    Panel.HOLD -> HoldPanel(
+                        t, placeOf(t) ?: "그 곳", again = t.held,
+                        prefill = (t.projectId ?: t.areaId)?.let { holdNotes[it] } ?: t.holdNote.orEmpty(),
+                        busy = busy,
+                        onBack = { panel = null },
+                        onSave = { note -> hold(t, note, again = t.held) },
                     )
                     Panel.DROP -> DropPanel(
                         fromMeeting = card?.source != null,
@@ -414,6 +495,9 @@ private suspend fun makeSubtasks(t: TaskRow, titles: List<String>): Map<String, 
 
 private fun short(s: String, n: Int = 12) = if (s.length > n) s.take(n) + "…" else s
 
+/** 보류할 때 적는 것의 길이(서버 0047 task_hold_note_len) */
+private const val HOLD_NOTE_MAX = 200
+
 /** AI 제안을 못 만든 까닭(직접 적으면 된다) */
 private fun aiNote(ai: String?, card: SecretaryCard?): String? {
     if (card?.step != null) return null
@@ -438,6 +522,8 @@ private fun TaskBox(t: TaskRow, place: String?, parentTitle: String?, today: Loc
             modifier = Modifier.padding(top = 3.dp, bottom = 7.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             calmLateLabel(t, today)?.let { Tag(it) }
+            // 목업 ⑬-2: '보류 · 11/4(수)부터'(지연 칩처럼 요일까지)
+            heldDay(t)?.let { Tag("보류 · ${mdLabel(it)}부터") }
             if (t.priority == 1) Text("· 높음", fontSize = 13.sp, color = Wb.colors.muted)
             if (t.ownerKind == "other") Text("팔로업 · ${t.assignee.orEmpty()}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Wb.colors.info,
                 modifier = Modifier.background(Wb.colors.info.copy(alpha = 0.12f), PillShape).padding(horizontal = 8.dp, vertical = 1.dp))
@@ -451,12 +537,13 @@ private fun Tag(text: String) {
         modifier = Modifier.background(Wb.colors.surface, PillShape).border(1.dp, Wb.colors.border, PillShape).padding(horizontal = 8.dp, vertical = 1.dp))
 }
 
+/** 인용(회의에서 들은 말 · 보류할 때 적은 것) */
 @Composable
-private fun QuoteBlock(quote: String, from: String?) {
+private fun QuoteBlock(label: String, quote: String) {
     Row(Modifier.padding(vertical = 2.dp)) {
         Box(Modifier.width(3.dp).heightIn(min = 32.dp).background(Wb.colors.borderStrong))
         Column(Modifier.padding(start = 9.dp)) {
-            Text("회의에서 들은 말" + (from?.let { " · $it" } ?: ""), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Wb.colors.muted)
+            Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Wb.colors.muted)
             Text("“$quote”", fontSize = 13.sp, color = Wb.colors.muted, lineHeight = 19.sp)
         }
     }
@@ -638,6 +725,24 @@ private fun PickChip(label: String, on: Boolean, onClick: () -> Unit) {
             .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 9.dp))
 }
 
+// ⑫ 회의 때 다시(DEC-115): 날짜가 아니라 다시 꺼낼 때(그 곳 회의)를 정한다. 무엇이 정해졌는지는 적어도 되고 안 적어도 된다
+@Composable
+private fun ColumnScope.HoldPanel(
+    t: TaskRow, place: String, again: Boolean, prefill: String, busy: Boolean, onBack: () -> Unit, onSave: (String) -> Unit,
+) {
+    var note by remember(t.id) { mutableStateOf(prefill) }
+    SecretaryBubble(Modifier.padding(top = 12.dp)) {
+        BubbleText(
+            if (again) "계속 보류할게요. 다음 ‘$place’ 회의 때 다시 꺼내 드리고, ${HOLD_RECHECK_DAYS}일 뒤에 한 번 더 물어볼게요."
+            else "‘$place’ 회의가 캘린더에 잡히면 회의 1시간 전 브리핑의 ‘정할 것’에 꺼내 드릴게요. 그때까지 오늘 탭에서 빠져요.",
+        )
+    }
+    SubLabel("무엇이 정해졌나요?") { Text("(선택)", fontSize = 13.sp, color = Wb.colors.muted) }
+    LineInput(note, { note = it.take(HOLD_NOTE_MAX) }, "예: 전세버스 쪽 무기한 연기")
+    Text("${HOLD_RECHECK_DAYS}일 동안 회의가 없으면 한 번 다시 물어볼게요.", fontSize = 12.sp, color = Wb.colors.muted, modifier = Modifier.padding(top = 8.dp))
+    TwoButtons("‹ 돌아가기", if (again) "계속 보류" else "회의 때 다시 보기", enabled = !busy, onLeft = onBack, onRight = { onSave(note) })
+}
+
 // ⑨ 이제 필요 없어요
 @Composable
 private fun ColumnScope.DropPanel(fromMeeting: Boolean, onBack: () -> Unit, onDrop: () -> Unit) {
@@ -662,10 +767,10 @@ private fun DoneView(n: Int, tally: Map<DecisionKind, Int>, finished: Int, focus
         Text("${n}개를 결정했어요!", fontFamily = HandAccent, fontSize = 34.sp, color = Wb.colors.good)
         Text("집중한 시간 ${focusMs / 60_000}분 · 끝낸 일 ${finished}개", fontSize = 14.sp, color = Wb.colors.muted, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp))
         val cells = listOf(
-            "시작함" to DecisionKind.START, "나눔" to DecisionKind.SPLIT, "날짜 다시" to DecisionKind.LATER,
-            "기다림" to DecisionKind.WAIT, "내려놓음" to DecisionKind.DROP, "끝남" to DecisionKind.DONE,
+            "시작함" to DecisionKind.START, "나눔" to DecisionKind.SPLIT, "날짜 다시" to DecisionKind.LATER, "기다림" to DecisionKind.WAIT,
+            "보류" to DecisionKind.HOLD, "내려놓음" to DecisionKind.DROP, "끝남" to DecisionKind.DONE,
         )
-        cells.chunked(3).forEach { row ->
+        cells.chunked(4).forEach { row ->
             Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 row.forEach { (label, k) ->
                     val v = tally[k] ?: 0
@@ -677,6 +782,8 @@ private fun DoneView(n: Int, tally: Map<DecisionKind, Int>, finished: Int, focus
                         Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Wb.colors.muted)
                     }
                 }
+                // 마지막 줄도 같은 칸 너비로(목업 .tally 4열)
+                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
         SecretaryBubble(Modifier.padding(top = 6.dp)) {
@@ -689,10 +796,18 @@ private fun DoneView(n: Int, tally: Map<DecisionKind, Int>, finished: Int, focus
     }
 }
 
-/** 오늘 탭 맨 위 비서 줄(목업 ① .secb): 다시 정할 일이 있을 때만 */
-@Composable
-fun SecretaryBanner(count: Int, modifier: Modifier = Modifier, onGo: () -> Unit) {
+/** 오늘 탭 비서 줄 글: 다시 정할 일 N개 */
+fun decideBannerText(count: Int): String {
     val take = minOf(DECIDE_BATCH, count)
+    return "다시 정할 일이 ${count}개 있어요. " + (if (count > take) "오래된 ${take}개만" else "${take}개") + " 같이 볼까요? 한 장에 1분이면 돼요."
+}
+
+/** 오늘 탭 비서 줄 글: 회의가 끝난 뒤 보류했던 일(DEC-115 ③, 목업 ⑬) */
+fun afterMeetingText(title: String, count: Int): String = "‘$title’ 끝났어요. 보류했던 ${count}개, 정해졌나요?"
+
+/** 오늘 탭 맨 위 비서 줄(목업 ① .secb · ⑬): 다시 정할 일이 있거나 회의가 끝난 뒤 물을 보류가 있을 때만 */
+@Composable
+fun SecretaryBanner(text: String, modifier: Modifier = Modifier, onGo: () -> Unit) {
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Wb.colors.primary.copy(alpha = 0.07f))
             .border(1.dp, Wb.colors.primary.copy(alpha = 0.22f), RoundedCornerShape(20.dp)).padding(start = 12.dp, end = 14.dp, top = 14.dp, bottom = 14.dp),
@@ -701,10 +816,7 @@ fun SecretaryBanner(count: Int, modifier: Modifier = Modifier, onGo: () -> Unit)
         SecretaryAvatar()
         Column(Modifier.weight(1f)) {
             Text("비서", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Wb.colors.primary)
-            Text(
-                "다시 정할 일이 ${count}개 있어요. " + (if (count > take) "오래된 ${take}개만" else "${take}개") + " 같이 볼까요? 한 장에 1분이면 돼요.",
-                fontSize = 14.sp, color = Wb.colors.ink, lineHeight = 21.sp, modifier = Modifier.padding(top = 2.dp),
-            )
+            Text(text, fontSize = 14.sp, color = Wb.colors.ink, lineHeight = 21.sp, modifier = Modifier.padding(top = 2.dp))
             PillButton("같이 보기 ›", onGo, Modifier.padding(top = 10.dp), height = 38.dp, fontSize = 14)
         }
     }

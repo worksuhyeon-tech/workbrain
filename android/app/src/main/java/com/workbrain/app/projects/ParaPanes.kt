@@ -110,6 +110,7 @@ import com.workbrain.app.tasks.TaskSelection
 import com.workbrain.app.tasks.rememberTaskComparator
 import com.workbrain.app.tasks.doneInstant
 import com.workbrain.app.tasks.dueDay
+import com.workbrain.app.tasks.heldInstant
 import com.workbrain.app.tasks.isEarlierDone
 import com.workbrain.app.tasks.quickAddedText
 
@@ -345,29 +346,33 @@ private fun sorted(tasks: List<TaskRow>, order: Comparator<TaskRow>) = tasks.sor
 /**
  * 할 일 카드(목업 tasksCard): 머리 '할 일 N'(안 끝난 수) + 한 줄 빠른 입력(이곳에 넣음, 보관된 곳은 없음) + 줄 목록.
  * 빠른 입력에서 '#'으로 다른 곳을 고르면 그곳에 들어가고 알림에 이름이 나온다.
- * 완료는 오늘 끝낸 것만 목록에 남기고, 어제 이전 완료는 맨 아래 '이전 완료 N개 ›'로 접는다(DEC-74, 목업은 다 남겨 쌓였음)
+ * 완료는 오늘 끝낸 것만 목록에 남기고, 어제 이전 완료는 맨 아래 '이전 완료 N개 ›'로 접는다(DEC-74, 목업은 다 남겨 쌓였음).
+ * 회의 때 다시로 보류한 일(DEC-115)도 그 위에 '보류 N개 ›'로 접는다(오래 보류한 것부터, 줄마다 메모 · 'M/d부터')
  */
 @Composable
 private fun TasksCard(title: String, d: ParaData, drag: ParaDragState, place: Place, tasks: List<TaskRow>, readOnly: Boolean, layout: PaneLayout, onEvent: (ParaEvent) -> Unit) {
     val today = LocalDate.now(SEOUL)
-    val (earlierDone, current) = tasks.partition { isEarlierDone(it, today) }
+    val (earlierDone, rest) = tasks.partition { isEarlierDone(it, today) }
+    val (held, current) = rest.partition { it.held }
     // 다른 항목으로 갔다 오면 다시 접힌다(항목마다 카드가 새로 그려짐)
     var showEarlier by rememberSaveable(place.id) { mutableStateOf(false) }
-    // 검색에서 고른 할 일이 접힌 '이전 완료' 안에 있으면 펼쳐서 보이게 한다
+    var showHeld by rememberSaveable(place.id) { mutableStateOf(false) }
+    // 검색에서 고른 할 일이 접힌 '이전 완료'·'보류' 안에 있으면 펼쳐서 보이게 한다
     val focusId by TaskFocus.pending.collectAsStateWithLifecycle()
     LaunchedEffect(focusId) {
         val top = d.topIdOf(focusId)
         if (earlierDone.any { it.id == top }) showEarlier = true
+        if (held.any { it.id == top }) showHeld = true
     }
     val order = rememberTaskComparator()
     val selection = LocalTaskPaneTools.current?.selection
     if (!readOnly && selection != null) {
-        val visible = current + if (showEarlier) earlierDone else emptyList()
+        val visible = current + (if (showHeld) held else emptyList()) + if (showEarlier) earlierDone else emptyList()
         SideEffect { selection.visible = visible.map { it.id } }
     }
     MockCard {
         Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)) {
-            SecH(title) { Text("${tasks.count { !it.done }}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Wb.colors.ink) }
+            SecH(title) { Text("${current.count { !it.done }}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Wb.colors.ink) }
         }
         // 고르는 중에는 넣지 않는다(아래 [이동][삭제] 막대와 헷갈리지 않게)
         if (!readOnly && selection?.active != true) {
@@ -383,8 +388,16 @@ private fun TasksCard(title: String, d: ParaData, drag: ParaDragState, place: Pl
             )
         } else {
             TaskLines(sorted(current, order), d, drag, readOnly, layout, onEvent)
-            if (earlierDone.isNotEmpty()) {
+            if (held.isNotEmpty()) {
                 if (current.isNotEmpty()) HorizontalDivider(color = Wb.colors.border)
+                FoldToggle("보류", held.size, showHeld) { showHeld = !showHeld }
+                if (showHeld) {
+                    HorizontalDivider(color = Wb.colors.border)
+                    TaskLines(held.sortedBy { heldInstant(it) }, d, drag, readOnly, layout, onEvent)
+                }
+            }
+            if (earlierDone.isNotEmpty()) {
+                if (current.isNotEmpty() || held.isNotEmpty()) HorizontalDivider(color = Wb.colors.border)
                 FoldToggle("이전 완료", earlierDone.size, showEarlier) { showEarlier = !showEarlier }
                 if (showEarlier) {
                     HorizontalDivider(color = Wb.colors.border)
@@ -398,7 +411,7 @@ private fun TasksCard(title: String, d: ParaData, drag: ParaDragState, place: Pl
 
 /**
  * 카드 맨 아래 접힌 줄: '{label} N개 ›' ↔ '{label} N개 접기'.
- * 상세 할 일 카드의 이전 완료(DEC-74)와 모든 할 일의 기한 없음(DEC-78)이 같은 모양을 쓴다
+ * 상세 할 일 카드의 이전 완료(DEC-74)·모든 할 일의 기한 없음(DEC-78)·보류(DEC-115)가 같은 모양을 쓴다
  */
 @Composable
 private fun FoldToggle(label: String, count: Int, open: Boolean, onToggle: () -> Unit) {
@@ -747,28 +760,34 @@ private fun AllTasksPane(d: ParaData, drag: ParaDragState, layout: PaneLayout, o
     var owner by rememberSaveable { mutableStateOf("all") }
     var showDone by rememberSaveable { mutableStateOf(false) }
     var showNoDue by rememberSaveable { mutableStateOf(false) }
+    var showHeld by rememberSaveable { mutableStateOf(false) }
     val today = LocalDate.now(SEOUL)
-    val open = d.liveTasks.filter { !it.done }
-    val shown = d.liveTasks.filter { inRange(it, range, today) && inOwner(it, owner) && (showDone || !it.done) }
+    // 회의 때 다시로 보류한 일(DEC-115)은 묶음·탭 숫자에서 빼고 맨 아래 접힌 '보류 N' 줄에만(오래 보류한 것부터)
+    val (heldAll, live) = d.liveTasks.partition { it.held }
+    val held = heldAll.filter { inOwner(it, owner) }.sortedBy { heldInstant(it) }
+    val open = live.filter { !it.done }
+    val shown = live.filter { inRange(it, range, today) && inOwner(it, owner) && (showDone || !it.done) }
     val groups = groupTasks(d, shown)
     // '다음 7일'에서는 날짜가 없는 할 일(기한 없음·날짜 없는 모호 기한)이 안 보여 맨 아래 접힌 줄로 둔다(DEC-78).
     // '전체'는 이미 묶음 안에 있고, '지연'은 날짜가 있어야 하므로 이 줄이 없다
-    val noDue = if (range == "next7") d.liveTasks.filter { dueDay(it) == null && inOwner(it, owner) && (showDone || !it.done) } else emptyList()
+    val noDue = if (range == "next7") live.filter { dueDay(it) == null && inOwner(it, owner) && (showDone || !it.done) } else emptyList()
     val order = rememberTaskComparator()
     // 검색에서 고른 정리 안 된 할 일: 지금 탭·담당·완료 거르기에 가려 있으면 거르기를 풀어 보이게 한 뒤 그 묶음까지 내린다
     val focusId by TaskFocus.pending.collectAsStateWithLifecycle()
     LaunchedEffect(focusId) {
         val top = d.topIdOf(focusId)
         val t = d.liveTasks.firstOrNull { it.id == top } ?: return@LaunchedEffect
-        if (t in noDue) showNoDue = true
+        if (t.held) { owner = "all"; showHeld = true }
+        else if (t in noDue) showNoDue = true
         else if (groups.none { g -> t in g.rows }) { range = "all"; owner = "all"; if (t.done) showDone = true }
     }
     val focusTop = d.topIdOf(focusId)
     val focusKey = groups.firstOrNull { g -> g.rows.any { it.id == focusTop } }?.let { "g-${it.key ?: "unsorted"}" }
         ?: "nodue".takeIf { noDue.any { it.id == focusTop } }
+        ?: "held".takeIf { held.any { it.id == focusTop } }
     val selection = LocalTaskPaneTools.current?.selection
     if (selection != null) {
-        val visible = groups.flatMap { it.rows } + if (showNoDue) noDue else emptyList()
+        val visible = groups.flatMap { it.rows } + (if (showNoDue) noDue else emptyList()) + if (showHeld) held else emptyList()
         SideEffect { selection.visible = visible.map { it.id } }
     }
 
@@ -854,6 +873,16 @@ private fun AllTasksPane(d: ParaData, drag: ParaDragState, layout: PaneLayout, o
                     if (showNoDue) {
                         HorizontalDivider(color = Wb.colors.border)
                         TaskLines(groupTasks(d, noDue).flatMap { sorted(it.rows, order) }, d, drag, readOnly = false, layout, onEvent, withPlace = true)
+                    }
+                }
+            }
+            // 회의 때 다시로 보류한 일(DEC-115): 접힌 줄, 줄마다 속한 곳·메모·'M/d부터'. 기한을 정하거나 끝내면 풀려 위 묶음으로 간다
+            if (held.isNotEmpty()) item(key = "held") {
+                MockCard {
+                    FoldToggle("보류", held.size, showHeld) { showHeld = !showHeld }
+                    if (showHeld) {
+                        HorizontalDivider(color = Wb.colors.border)
+                        TaskLines(held, d, drag, readOnly = false, layout, onEvent, withPlace = true)
                     }
                 }
             }

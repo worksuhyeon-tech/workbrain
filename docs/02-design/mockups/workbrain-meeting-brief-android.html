@@ -106,6 +106,15 @@
   .bh .t{font-size:18px;font-weight:800;color:var(--ink);line-height:1.3;margin-top:1px;}
   .bh .w{font-size:13px;color:var(--muted);margin-top:2px;}
   .bh .x{border:0;background:transparent;color:var(--muted);font-size:13px;font-weight:700;padding:4px 6px;flex:none;}
+  /* 12/7 머리 한 줄(A안): 제목·시간은 바로 아래 오늘 일정 줄에 있어 오늘 탭 카드에서는 뺀다 */
+  .bh1{display:flex;align-items:center;gap:8px;padding:10px 8px 10px 16px;}
+  .bh1 .k{font-size:12px;font-weight:800;color:var(--primary);display:flex;align-items:center;gap:6px;white-space:nowrap;flex:none;}
+  .bh1 .k .live{width:7px;height:7px;border-radius:50%;background:var(--crit-fg);animation:blink 1.2s ease-in-out infinite;}
+  .bh1 .pchip{min-width:0;max-width:100%;height:28px;}
+  .bh1 .pchip .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .bh1 .x{margin-left:auto;border:0;background:transparent;color:var(--muted);font-size:13px;font-weight:700;padding:4px 6px;flex:none;}
+  .hchip{font-size:11px;font-weight:700;padding:0 8px;border-radius:var(--r-pill);color:var(--muted);background:var(--surface);border:1px solid var(--border);flex:none;}
+  .it .hm{width:18px;height:18px;flex:none;margin-top:2px;display:grid;place-items:center;color:var(--muted);}
   .pj{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:0 16px 10px;}
   .pchip{display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 12px;border-radius:var(--r-pill);border:1px solid var(--border-strong);background:var(--card);font-size:13px;font-weight:700;color:var(--ink);}
   .pchip .dn{color:var(--muted);font-size:11px;}
@@ -189,6 +198,7 @@
       <li><b>내가 할 일</b>: 그 프로젝트의 내 열린 할 일, 기한 지남 → 오늘 → 가까운 기한 → 기한 없음. <b>받을 것</b>: 남이 맡은 열린 할 일(팔로업) — 회의에서 물어볼 것. <b>지난 결정·안 정한 것</b>: 그 프로젝트에 이어진 기록의 승인한 회의록에서 최근 것부터, 출처(날짜·기록) 누르면 기록 상세.</li>
       <li>오늘 탭 카드는 <b>칸마다 한 줄</b>(개수 + 가장 급한 것 하나) — 오늘 일정이 밀려 내려가지 않게. 줄을 누르면 서랍에 전부. 서랍의 할 일 줄을 누르면 할 일 서랍(지금과 같음).</li>
       <li>칸 순서: 내가 할 일 → 물어볼 것 → 이번에 정할 것(회의록의 안 정한 것) → 지난 결정. 빈 칸은 그리지 않아요.</li>
+      <li><b>12/7 바꿈(DEC-115)</b>: ① 오늘 탭 카드 머리를 <b>한 줄</b>로 — '회의 전 브리핑 · 40분 뒤 시작' · 프로젝트 칩 · [닫기]. 제목·시간은 바로 아래 오늘 일정 줄에 있어서 뺐어요(서랍은 그대로). ② 비서에서 <b>[회의 때 다시]</b>로 보류한 일은 오늘 탭에서 빠지고, 그 프로젝트 회의 브리핑의 <b>'정할 것'</b>에 먼저 나와요(보류할 때 적은 메모와 함께). 내가 할 일·물어볼 것에서는 빠져요.</li>
       <li><b>넣지 않은 것(정할 일)</b>: [녹음 시작] 버튼(FR-24b 녹음↔일정 잇기와 함께), 회의 전 알림, 참석자별 브리핑, 웹.</li>
     </ul>
   </aside>
@@ -229,7 +239,8 @@
       mine:[{t:"접수 화면 문구 검토 의견 회신",d:"11/28",late:4},{t:"요구사항 정의서 v0.4 공유",d:"오늘",today:true},{t:"판독 업체 견적 비교표 정리",d:"12/5"},{t:"알림톡 발송 조건 정리",d:null}],
       ask:[{t:"화면 설계서 검토 결과",who:"개발 담당",d:"11/27",late:5},{t:"테스트 서버 계정 받기",who:"IT 담당",d:"12/4"}],
       dec:[{t:"사고 접수 첫 화면에서 차량번호 칸을 뺀다",src:"11/25 IT 개발팀 주간 점검"},{t:"알림 문구는 고객 안내 문구 기준으로 맞춘다",src:"11/25 IT 개발팀 주간 점검"},{t:"판독 결과는 접수 상세에서 바로 볼 수 있게 한다",src:"11/18 IT 개발팀 주간 점검"}],
-      open:[{t:"판독 업체를 1곳으로 할지 2곳으로 할지",src:"11/25 IT 개발팀 주간 점검"}]},
+      open:[{t:"판독 업체를 1곳으로 할지 2곳으로 할지",src:"11/25 IT 개발팀 주간 점검"}],
+      hold:[{t:"판독 업체 계약 조건 받기",who:"구매 담당",note:"판독 업체 선정 무기한 연기",since:"11/20"},{t:"판독 결과 코드표 정리",note:"판독 업체 선정 무기한 연기",since:"11/20"}]},
     judge:{n:"장기보험 지급심사 자동화",
       mine:[{t:"예외 케이스 목록 적기",d:"12/3"}],
       ask:[{t:"심사 규칙표 최신본",who:"심사 담당",d:"12/1",late:1}],
@@ -262,25 +273,33 @@
   function askRow(x){ return '<div class="it"><span class="q">?</span><div class="bd"><div class="tt">'+esc(x.t)+'</div><div class="mt"><span class="who">'+esc(x.who)+'</span>'+due(x)+'</div></div></div>'; }
   function decRow(x,open){ return '<div class="it"><span class="dm'+(open?' open':'')+'">'+(open?I.ques:I.check)+'</span><div class="bd"><div class="tt">'+esc(x.t)+'</div><div class="mt"><a class="src" href="#">'+esc(x.src)+' 회의록 ›</a></div></div></div>'; }
 
+  var PAUSE='<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
+  function holdRow(x){ return '<div class="it"><span class="hm">'+PAUSE+'</span><div class="bd"><div class="tt">'+esc(x.t)+'</div><div class="mt">'+(x.who?'<span class="who">'+esc(x.who)+'</span>':'')+'<span>보류 · '+esc(x.note)+'</span><span class="dchip">'+x.since+'부터</span></div></div></div>'; }
+  function holds(p){ return p.hold||[]; }
   // 서랍: 칸마다 전부
   function sections(p){
     var h="";
     if(p.mine.length) h+='<div class="sec"><h4>내가 할 일 <span class="c">'+p.mine.length+'</span></h4>'+p.mine.map(mineRow).join("")+'</div>';
     if(p.ask.length) h+='<div class="sec"><h4>받을 것 · 물어볼 것 <span class="c">'+p.ask.length+'</span></h4>'+p.ask.map(askRow).join("")+'</div>';
-    if(p.open.length) h+='<div class="sec"><h4>이번에 정할 것 <span class="c">'+p.open.length+'</span></h4>'+p.open.map(function(x){ return decRow(x,true); }).join("")+'</div>';
+    var nOpen=holds(p).length+p.open.length;
+    if(nOpen) h+='<div class="sec"><h4>이번에 정할 것 <span class="c">'+nOpen+'</span></h4>'+holds(p).map(holdRow).join("")+p.open.map(function(x){ return decRow(x,true); }).join("")+'</div>';
     if(p.dec.length) h+='<div class="sec"><h4>지난 결정 <span class="c">'+p.dec.length+'</span></h4>'+p.dec.map(function(x){ return decRow(x,false); }).join("")+'</div>';
     return h;
   }
-  function isEmpty(p){ return !p.mine.length&&!p.ask.length&&!p.dec.length&&!p.open.length; }
+  function isEmpty(p){ return !p.mine.length&&!p.ask.length&&!p.dec.length&&!p.open.length&&!holds(p).length; }
 
   // 브리핑 카드(오늘 탭) / 서랍(full)
   function brief(ev,now,full){
-    var w=when(ev,now), p=PJ[ev.pj];
-    var h='<div class="brief"><div class="bh"><span class="ico">'+I.brief+'</span><div class="tx">'+
-      '<div class="k">'+(w.live?'<i class="live"></i>':'')+'회의 전 브리핑 · '+esc(w.k)+'</div>'+
-      '<div class="t">'+esc(ev.t)+'</div><div class="w num">'+esc(w.range)+'</div></div>'+
-      (full?'':'<button class="x" data-close>닫기</button>')+'</div>';
-    h+='<div class="pj"><button class="pchip" data-pick>'+esc(p.n)+' <span class="dn">⌄</span></button></div>';
+    var w=when(ev,now), p=PJ[ev.pj], h;
+    if(full){  // 서랍: 화면을 덮으니 제목·시간을 그대로 둔다
+      h='<div class="brief" data-ev-title="'+esc(ev.t)+'"><div class="bh"><span class="ico">'+I.brief+'</span><div class="tx">'+
+        '<div class="k">'+(w.live?'<i class="live"></i>':'')+'회의 전 브리핑 · '+esc(w.k)+'</div>'+
+        '<div class="t">'+esc(ev.t)+'</div><div class="w num">'+esc(w.range)+'</div></div></div>';
+      h+='<div class="pj"><button class="pchip" data-pick>'+esc(p.n)+' <span class="dn">⌄</span></button></div>';
+    } else {   // 오늘 탭 카드: 머리 한 줄(12/7 A안)
+      h='<div class="brief" data-ev-title="'+esc(ev.t)+'"><div class="bh1"><span class="k">'+(w.live?'<i class="live"></i>':'')+'회의 전 브리핑 · '+esc(w.k)+'</span>'+
+        '<button class="pchip" data-pick><span class="nm">'+esc(p.n)+'</span> <span class="dn">⌄</span></button><button class="x" data-close>닫기</button></div>';
+    }
     if(isEmpty(p)) h+='<div class="nothing">이 프로젝트에는 열린 할 일·결정이 없어요. 준비할 것 없이 들어가도 돼요.</div>';
     else if(full) h+=sections(p);
     else h+=summary(p);
@@ -293,7 +312,8 @@
     var h="";
     if(p.mine.length) h+=line("내가 할 일",p.mine.length,p.mine[0],lateTag(p.mine[0]));
     if(p.ask.length) h+=line("물어볼 것",p.ask.length,p.ask[0],'<span class="who">'+esc(p.ask[0].who)+'</span>'+lateTag(p.ask[0]));
-    if(p.open.length) h+=line("정할 것",p.open.length,p.open[0]);
+    var nOpen=holds(p).length+p.open.length;
+    if(nOpen) h+=holds(p).length?line("정할 것",nOpen,holds(p)[0],'<span class="hchip">보류</span>'):line("정할 것",nOpen,p.open[0]);
     if(p.dec.length) h+=line("지난 결정",p.dec.length,p.dec[0]);
     return '<div class="sum">'+h+'</div>';
   }
@@ -359,7 +379,7 @@
     ph.querySelectorAll("[data-all]").forEach(function(b){ b.onclick=function(){ st.view="sheet"; sync(); }; });
     ph.querySelectorAll("[data-pick]").forEach(function(b){ b.onclick=function(){
       var card=b.closest(".brief");
-      st.pickFor=!card?null:(card.querySelector(".t").textContent===byId("e3").t?"e3":"e2");
+      st.pickFor=!card?null:(card.getAttribute("data-ev-title")===byId("e3").t?"e3":"e2");
       st.view="pick"; sync();
     }; });
     ph.querySelectorAll("[data-none]").forEach(function(b){ b.onclick=function(){ st.view="today"; sync(); snack("이 제목 회의는 브리핑을 보여 주지 않아요 · 일정 줄을 누르면 다시 고를 수 있어요"); }; });

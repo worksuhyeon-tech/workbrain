@@ -154,20 +154,29 @@ data class BriefNote(val text: String, val recordId: String, val recordTitle: St
 /** 승인한 회의록 하나에서 꺼낸 것(서버 meeting_version 승인본) */
 data class ApprovedNotes(val recordId: String, val decisions: List<String>, val openQuestions: List<String>)
 
-data class BriefContent(val mine: List<TaskRow>, val ask: List<TaskRow>, val open: List<BriefNote>, val dec: List<BriefNote>) {
-    val empty: Boolean get() = mine.isEmpty() && ask.isEmpty() && open.isEmpty() && dec.isEmpty()
+/**
+ * 모은 내용. held = 회의 때 다시로 보류한 일(DEC-115) — '정할 것'에 회의록의 안 정한 것(open)보다 먼저.
+ * 보류한 일은 내가 할 일·물어볼 것에서 빠져 겹치지 않는다
+ */
+data class BriefContent(val mine: List<TaskRow>, val ask: List<TaskRow>, val open: List<BriefNote>, val dec: List<BriefNote>, val held: List<TaskRow> = emptyList()) {
+    val empty: Boolean get() = mine.isEmpty() && ask.isEmpty() && held.isEmpty() && open.isEmpty() && dec.isEmpty()
+    /** '정할 것' 칸 개수 = 보류 + 안 정한 것 */
+    val decideCount: Int get() = held.size + open.size
 }
 
 /** 기한 지남(오래된 것부터) → 오늘 → 가까운 기한 → 기한 없음. 같은 날이면 우선순위(높음 먼저) */
 private val byDue = compareBy<TaskRow>({ dueDay(it) == null }, { dueDay(it) }, { it.priority ?: 2 })
 
+/** 그곳 할 일 나누기: 내가 할 일 · 물어볼 것 · 보류(정할 것) */
+data class BriefTasks(val mine: List<TaskRow>, val ask: List<TaskRow>, val held: List<TaskRow>)
+
 /**
- * 그곳의 열린 상위 할 일: 내가 할 일(남이 맡은 것 빼고)과 물어볼 것(남이 맡은 일 = 팔로업).
- * 하위 할 일은 상위 줄 아래에서 보므로 빼고, 끝낸 것도 뺀다
+ * 그곳의 열린 상위 할 일: 내가 할 일(남이 맡은 것 빼고)과 물어볼 것(남이 맡은 일 = 팔로업), 보류한 일(오래 보류한 것부터, DEC-115).
+ * 하위 할 일은 상위 줄 아래에서 보므로 빼고, 끝낸 것도 뺀다. 보류한 일은 앞 두 칸에 넣지 않는다
  */
-fun briefTasks(tasks: List<TaskRow>, place: Place): Pair<List<TaskRow>, List<TaskRow>> {
-    val open = tasks.filter { !it.done && !it.isSubtask && (it.projectId == place.id || it.areaId == place.id) }
-    return open.filter { it.ownerKind != "other" }.sortedWith(byDue) to open.filter { it.ownerKind == "other" }.sortedWith(byDue)
+fun briefTasks(tasks: List<TaskRow>, place: Place): BriefTasks {
+    val open = tasks.filter { !it.done && !it.isSubtask && !it.held && (it.projectId == place.id || it.areaId == place.id) }
+    return BriefTasks(open.filter { it.ownerKind != "other" }.sortedWith(byDue), open.filter { it.ownerKind == "other" }.sortedWith(byDue), heldIn(tasks, place))
 }
 
 /**

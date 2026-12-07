@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -81,17 +82,21 @@ class MeetingBrief(
 
     /** 모은 내용. null = 회의록을 읽는 중(할 일은 바로 있음). 회의록을 못 읽으면 할 일만 */
     fun contentOf(place: Place): BriefContent? {
-        val (mine, ask) = briefTasks(para?.tasks.orEmpty(), place)
+        val (mine, ask, held) = briefTasks(para?.tasks.orEmpty(), place)
         val records = if (place.type == PlaceType.PROJECT) para?.recordsOf(place.id).orEmpty() else emptyList()
-        if (records.isEmpty()) return BriefContent(mine, ask, emptyList(), emptyList())
+        if (records.isEmpty()) return BriefContent(mine, ask, emptyList(), emptyList(), held)
         return when (val n = state.notes[place.id]) {
-            is BriefStore.Notes.Ok -> briefNotes(records, n.list).let { (open, dec) -> BriefContent(mine, ask, open, dec) }
-            BriefStore.Notes.Fail -> BriefContent(mine, ask, emptyList(), emptyList())
+            is BriefStore.Notes.Ok -> briefNotes(records, n.list).let { (open, dec) -> BriefContent(mine, ask, open, dec, held) }
+            BriefStore.Notes.Fail -> BriefContent(mine, ask, emptyList(), emptyList(), held)
             else -> null
         }
     }
 
     fun closed(e: CalEvent): Boolean = briefClosedKey(e.id, today) in state.closed
+
+    /** 회의 뒤 비서가 물을 회의(DEC-115 ③): 오늘 끝났고 이어진 곳에 회의 전에 보류한 일이 있는 것, 이 기기에서 아직 안 물은 것 */
+    fun afterMeetingOf(events: List<CalEvent>, now: Instant): AfterMeeting? =
+        afterMeeting(events, { linkOf(it).place }, para?.tasks.orEmpty(), now) { briefClosedKey(it.id, today) in state.asked }
 
     fun tagOf(e: CalEvent): EventTag? {
         if (!isMeeting(e)) return null
@@ -191,26 +196,42 @@ private fun WhoChip(name: String) {
 
 private fun whoOf(t: TaskRow): String = t.assignee?.takeIf { it.isNotBlank() } ?: "담당 확인 필요"
 
-/** 머리: 아이콘 · '회의 전 브리핑 · 40분 뒤 시작' · 제목 · 시각·장소 · [닫기] */
+/** '회의 전 브리핑 · 40분 뒤 시작'(회의 중이면 앞에 빨간 점) */
 @Composable
-private fun BriefHead(e: CalEvent, now: Instant, onClose: (() -> Unit)?) {
+private fun BriefWhenLabel(e: CalEvent, now: Instant) {
     val w = briefWhen(e, now)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (w.live) Box(Modifier.padding(end = 6.dp).size(7.dp).clip(CircleShape).background(Wb.colors.crit))
+        Text(w.label, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Wb.colors.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** 서랍 머리(목업 ②): 아이콘 · '회의 전 브리핑 · 40분 뒤 시작' · 제목 · 시각·장소. 서랍은 화면을 덮으니 제목·시간을 그대로 둔다 */
+@Composable
+private fun BriefHead(e: CalEvent, now: Instant) {
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 10.dp), verticalAlignment = Alignment.Top) {
         GlassIcon(WbIcons.Document, GlassTint.Purple, size = 34.dp)
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (w.live) Box(Modifier.padding(end = 6.dp).size(7.dp).clip(CircleShape).background(Wb.colors.crit))
-                Text(w.label, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Wb.colors.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+            BriefWhenLabel(e, now)
             Text(e.title, fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.ExtraBold, color = Wb.colors.ink, modifier = Modifier.padding(top = 1.dp))
             Text(briefRange(e), fontSize = 13.sp, color = Wb.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
         }
-        onClose?.let {
-            Text(
-                "닫기", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Wb.colors.muted,
-                modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClickLabel = "이 회의 브리핑 닫기", onClick = it).padding(horizontal = 6.dp, vertical = 4.dp),
-            )
-        }
+    }
+}
+
+/**
+ * 오늘 탭 카드 머리 한 줄(12/5 A안, DEC-115): '회의 전 브리핑 · 32분 뒤 시작' · 프로젝트 칩 · [닫기].
+ * 제목·시간·장소는 바로 아래 오늘 일정 줄에 있어 뺀다. 프로젝트 이름이 길면 칩 안에서 말줄임
+ */
+@Composable
+private fun BriefHeadLine(e: CalEvent, link: BriefLink, now: Instant, onPick: () -> Unit, onClose: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        BriefWhenLabel(e, now)
+        Box(Modifier.weight(1f).padding(start = 8.dp)) { link.place?.let { PlaceChip(it, 28.dp, onPick) } }
+        Text(
+            "닫기", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Wb.colors.muted,
+            modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClickLabel = "이 회의 브리핑 닫기", onClick = onClose).padding(horizontal = 6.dp, vertical = 4.dp),
+        )
     }
 }
 
@@ -219,18 +240,31 @@ private fun BriefHead(e: CalEvent, now: Instant, onClose: (() -> Unit)?) {
  * 틀렸을 때만 칩을 눌러 고르면 같은 제목 회의에 기억한다
  */
 @Composable
+private fun PlaceChip(place: Place, height: Dp, onPick: () -> Unit) {
+    Row(
+        Modifier.heightIn(min = height).clip(PillShape).background(Wb.colors.card).border(1.dp, Wb.colors.borderStrong, PillShape)
+            .clickable(onClickLabel = "프로젝트 바꾸기", onClick = onPick).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(place.name, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Wb.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        Text(" ⌄", fontSize = 11.sp, color = Wb.colors.muted)
+    }
+}
+
+/** 서랍의 프로젝트 칩 줄 */
+@Composable
 private fun BriefPlace(link: BriefLink, onPick: () -> Unit) {
     val place = link.place ?: return
-    Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp)) {
-        Row(
-            Modifier.heightIn(min = 30.dp).clip(PillShape).background(Wb.colors.card).border(1.dp, Wb.colors.borderStrong, PillShape)
-                .clickable(onClickLabel = "프로젝트 바꾸기", onClick = onPick).padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(place.name, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Wb.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            Text(" ⌄", fontSize = 11.sp, color = Wb.colors.muted)
-        }
-    }
+    Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp)) { PlaceChip(place, 30.dp, onPick) }
+}
+
+/** '정할 것' 한 줄 끝 '보류' 표시(목업 .hchip) */
+@Composable
+private fun HoldChip() {
+    Text(
+        "보류", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Wb.colors.muted, maxLines = 1,
+        modifier = Modifier.clip(PillShape).background(Wb.colors.surface).border(1.dp, Wb.colors.border, PillShape).padding(horizontal = 8.dp),
+    )
 }
 
 private val sectionLine: Color @Composable get() = Wb.colors.primary.copy(alpha = 0.14f)
@@ -265,7 +299,9 @@ private fun SummaryLines(c: BriefContent, today: LocalDate, onAll: () -> Unit) {
                     briefDue(t, today).let { d -> d.short?.let { DueChip(it, d.kind) } }
                 }
             }
-            c.open.firstOrNull()?.let { SumLine("정할 것", c.open.size, it.text, onAll) }
+            // 보류한 일(DEC-115)이 있으면 그것부터, 없으면 회의록의 안 정한 것
+            c.held.firstOrNull()?.let { SumLine("정할 것", c.decideCount, it.title, onAll) { HoldChip() } }
+                ?: c.open.firstOrNull()?.let { SumLine("정할 것", c.decideCount, it.text, onAll) }
             c.dec.firstOrNull()?.let { SumLine("지난 결정", c.dec.size, it.text, onAll) }
         }
     }
@@ -304,8 +340,7 @@ fun MeetingBriefCard(
     modifier: Modifier = Modifier,
 ) {
     BriefBox(modifier) {
-        BriefHead(e, now, onClose)
-        BriefPlace(link, onPick)
+        BriefHeadLine(e, link, now, onPick, onClose)
         if (content.empty) NothingToPrepare() else SummaryLines(content, today, onAll)
     }
 }
@@ -359,7 +394,7 @@ private fun Section(title: String, count: Int, content: @Composable ColumnScope.
 
 /** 서랍 한 줄(목업 .it): 왼쪽 표시 · 제목 · 아래 작은 줄 */
 @Composable
-private fun ItemRow(lead: @Composable () -> Unit, title: String, onClick: (() -> Unit)?, meta: @Composable () -> Unit) {
+private fun ItemRow(lead: @Composable () -> Unit, title: String, onClick: (() -> Unit)?, meta: @Composable RowScope.() -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).let { if (onClick != null) it.clickable(onClick = onClick) else it }.padding(vertical = 7.dp),
         verticalAlignment = Alignment.Top,
@@ -411,7 +446,18 @@ private fun Sections(c: BriefContent, today: LocalDate, onToggle: (TaskRow) -> U
             }
         }
     }
-    if (c.open.isNotEmpty()) Section("이번에 정할 것", c.open.size) {
+    // 보류한 일(DEC-115)이 먼저: 보류할 때 적은 것 · '12/7부터'(남이 맡은 일이면 맡은 사람 칩). 줄을 누르면 할 일 서랍
+    if (c.decideCount > 0) Section("이번에 정할 것", c.decideCount) {
+        c.held.forEach { t ->
+            ItemRow({ Icon(WbIcons.Pause, contentDescription = "보류", tint = Wb.colors.muted, modifier = Modifier.size(14.dp)) }, t.title, { onOpenTask(t) }) {
+                if (t.ownerKind == "other") WhoChip(whoOf(t))
+                Text(
+                    listOfNotNull("보류", t.holdNote?.takeIf { it.isNotBlank() }).joinToString(" · "),
+                    fontSize = 12.sp, color = Wb.colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                )
+                holdSince(t)?.let { DueChip(it, BriefDueKind.NORMAL) }
+            }
+        }
         c.open.forEach { n -> ItemRow({ CircleMark("?", Wb.colors.warn) }, n.text, null) { SourceLink(n, onOpenRecord) } }
     }
     if (c.dec.isNotEmpty()) Section("지난 결정", c.dec.size) {
@@ -450,7 +496,7 @@ fun BriefSheet(
         scrimColor = Color(0x6609141E),
     ) {
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 18.dp)) {
-            BriefHead(e, now, onClose = null)
+            BriefHead(e, now)
             BriefPlace(link, onPick)
             when {
                 content == null -> Text("회의록을 불러오는 중…", fontSize = 14.sp, color = Wb.colors.muted, modifier = Modifier.padding(16.dp))

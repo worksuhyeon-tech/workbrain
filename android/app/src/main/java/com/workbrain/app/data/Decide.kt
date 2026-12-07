@@ -26,8 +26,8 @@ import java.time.Instant
  * 결정·집중 기록은 주간 리뷰 '무엇이 왜 밀리나'용이라 남기지 못해도 사용자가 한 일(기한 바꾸기·완료)은 그대로 둔다.
  */
 
-/** 결정 종류(서버 task_decision.kind) */
-enum class DecisionKind(val server: String) { START("start"), SPLIT("split"), LATER("later"), WAIT("wait"), DROP("drop"), DONE("done") }
+/** 결정 종류(서버 task_decision.kind). HOLD = 회의 때 다시(DEC-115, 0047) */
+enum class DecisionKind(val server: String) { START("start"), SPLIT("split"), LATER("later"), WAIT("wait"), HOLD("hold"), DROP("drop"), DONE("done") }
 
 @Serializable data class SecretarySource(val title: String? = null, val at: String? = null)
 
