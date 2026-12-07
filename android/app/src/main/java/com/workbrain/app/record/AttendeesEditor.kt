@@ -87,6 +87,9 @@ object NextAttendees {
         return names
     }
 
+    /** 기기에 적어 둔 내 이름(참석자 동그라미를 목업처럼 '나'로 보이려고). 없으면 null */
+    fun myName(context: Context): String? = prefs(context).getString(KEY_MY_NAME, null)?.takeIf { it.isNotBlank() }
+
     /** 서버의 '내 이름·호칭' 첫 이름을 기기에 적어 둔다(인터넷이 없을 때도 채우려고) */
     fun rememberMyName(context: Context, name: String?) {
         prefs(context).edit().putString(KEY_MY_NAME, name?.trim().orEmpty()).apply()

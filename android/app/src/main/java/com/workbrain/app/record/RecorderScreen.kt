@@ -197,6 +197,7 @@ fun RecorderScreen(
                 ProjectPicker(chosenProject, projectChoices, onPick = ::chooseProject)
                 AttendeeStrip(
                     names = attendees,
+                    myName = remember(attendees) { NextAttendees.myName(context) },
                     onAdd = { if (wide) runCatching { attendeeInput.requestFocus() } else editingAttendees = true },
                     modifier = Modifier.weight(1f).padding(start = 8.dp),
                 )
@@ -399,11 +400,12 @@ private fun RoundButton(glyph: ImageVector, enabled: Boolean, description: Strin
 private val AvatarColors = listOf(GlassTint.Purple, GlassTint.Orange, GlassTint.Green, GlassTint.Blue).map { it.deep }
 
 /**
- * 목업 S04 .rec-meta: 참석자 동그라미(이름 첫 글자) + '+ 참석자'(점선 알약). 녹음 전에도 늘 보인다(DEC-68).
+ * 목업 S04 .rec-meta: 참석자 동그라미(이름 첫 글자, 내 이름은 목업처럼 '나') + '+ 참석자'(점선 알약). 녹음 전에도 늘 보인다(DEC-68).
+ * 내 이름을 첫 글자로 두면 일정에서 같은 성의 참석자를 채웠을 때 '김 김'처럼 구분이 안 된다(12/8 실기기 시험).
  * 줄 어디를 눌러도 참석자를 넣는 곳으로 간다(접은 화면은 창, 펼친 화면은 오른쪽 이름 칸)
  */
 @Composable
-private fun AttendeeStrip(names: List<String>, onAdd: () -> Unit, modifier: Modifier = Modifier) {
+private fun AttendeeStrip(names: List<String>, myName: String?, onAdd: () -> Unit, modifier: Modifier = Modifier) {
     Row(
         modifier.fillMaxWidth().heightIn(min = 48.dp).clip(ControlShape).clickable(onClickLabel = "참석자 넣기", onClick = onAdd),
         verticalAlignment = Alignment.CenterVertically,
@@ -419,7 +421,7 @@ private fun AttendeeStrip(names: List<String>, onAdd: () -> Unit, modifier: Modi
                             .background(AvatarColors[i % AvatarColors.size], CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(n.take(1), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(if (n == myName) "나" else n.take(1), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
