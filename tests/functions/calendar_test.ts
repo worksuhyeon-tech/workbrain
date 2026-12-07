@@ -94,6 +94,37 @@ Deno.test("보여 줄 일정: 취소·내가 거절·WB가 넣은 일정은 뺌,
   assertEquals(v[2].location, null);
 });
 
+Deno.test("녹음용(FR-24b): 참석자 이름만 — 나·거절·회의실·이름 없음 빼기, 같은 이름 한 번, 20명·40자", () => {
+  const many = Array.from({ length: 25 }, (_, i) => ({ displayName: `참석자${i + 1}` }));
+  const items: GoogleEvent[] = [
+    {
+      id: "a", summary: "주간 점검", start: { dateTime: "2026-12-08T10:00:00+09:00" }, end: { dateTime: "2026-12-08T11:00:00+09:00" },
+      attendees: [
+        { self: true, displayName: "나", responseStatus: "accepted" },
+        { displayName: " 김하늘 ", responseStatus: "accepted" },
+        { displayName: "박지훈", responseStatus: "declined" },
+        { displayName: "7층 소회의실", resource: true },
+        { responseStatus: "needsAction" },
+        { displayName: "이도윤", responseStatus: "tentative" },
+        { displayName: "김하늘" },
+        { displayName: "가".repeat(50) },
+      ],
+    },
+    { id: "b", summary: "참석자 많음", start: { dateTime: "2026-12-08T13:00:00+09:00" }, end: { dateTime: "2026-12-08T14:00:00+09:00" }, attendees: many },
+    { id: "c", summary: "혼자 만든 일정", start: { dateTime: "2026-12-08T15:00:00+09:00" }, end: { dateTime: "2026-12-08T16:00:00+09:00" } },
+    // WB가 넣은 할 일 일정은 녹음용에서도 뺀다(브리핑과 같게, 12/7 결정)
+    { id: "d", summary: "WB 할 일", extendedProperties: { private: { wbTaskId: "t1", wbOwner: OWNER } }, start: { dateTime: "2026-12-08T10:00:00+09:00" }, end: { dateTime: "2026-12-08T11:00:00+09:00" } },
+  ];
+  const v = visibleEvents(items, true);
+  assertEquals(v.map((e) => e.id), ["a", "b", "c"]);
+  assertEquals(v[0].attendees, ["김하늘", "이도윤", "가".repeat(40)]);
+  assertEquals(v[1].attendees?.length, 20);
+  assertEquals(v[1].attendees?.[19], "참석자20");
+  assertEquals(v[2].attendees, []);
+  // 카드·브리핑용은 참석자 칸 자체가 없다
+  assertEquals("attendees" in visibleEvents(items)[0], false);
+});
+
 Deno.test("WB 일정 표식: 지울 때는 이 사람이 넣은 것만", () => {
   const e: GoogleEvent = { id: "x", extendedProperties: { private: { wbTaskId: "t1", wbOwner: OWNER } } };
   assertEquals(isWbEvent(e, OWNER), true);

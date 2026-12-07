@@ -56,6 +56,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.workbrain.app.data.Para
 import com.workbrain.app.data.PlaceType
 import com.workbrain.app.data.Server
+import com.workbrain.app.tasks.CalEvent
 import com.workbrain.app.ui.AnnounceHost
 import com.workbrain.app.ui.Banner
 import com.workbrain.app.ui.ControlShape
@@ -73,6 +74,7 @@ import com.workbrain.app.ui.WbIcons
 import com.workbrain.app.ui.dashedPill
 import com.workbrain.app.ui.isWideWindow
 import com.workbrain.app.ui.rememberAnnouncer
+import java.time.Instant
 
 /**
  * S04 녹음 화면(목업 workbrain-capture-android): 프로젝트·참석자 · 녹음 카드(북마크), 펼치면 오른쪽에 참석자 입력·빠른 북마크.
@@ -133,6 +135,27 @@ fun RecorderScreen(
         runCatching { Para.allProjects() }.onSuccess { all -> projectChoices = all.filterNot { it.archived }.map { ChosenProject(it.id, it.name) } }
     }
 
+    // 캘린더 회의 일정(FR-24b, Design §3.17): 대기 중이면 지금, 녹음 중이면 시작 시각 무렵 일정으로 칸을 그린다.
+    // 녹음을 시작하면 서비스가 채우고(changed가 오름), 그때 참석자·프로젝트·일정 상태를 메타에서 다시 읽는다
+    val meetingChanged by RecordingMeeting.changed.collectAsStateWithLifecycle()
+    val nextMeeting by RecordingMeeting.next.collectAsStateWithLifecycle()
+    var sessionMeeting by remember(liveId) { mutableStateOf(liveId?.let { RecordingStore.readMeeting(RecordingStore.dir(context, it)) }) }
+    LaunchedEffect(liveId, meetingChanged) {
+        val dir = liveId?.let { RecordingStore.dir(context, it) } ?: return@LaunchedEffect
+        attendees = RecordingStore.readAttendees(dir)
+        chosenProject = RecordingStore.readProject(dir)
+        sessionMeeting = RecordingStore.readMeeting(dir)
+    }
+    val meetingAt = remember(liveId) { liveId?.let { RecordingStore.startedAt(RecordingStore.dir(context, it)) }?.let(Instant::ofEpochMilli) ?: Instant.now() }
+    var meetingEvents by remember { mutableStateOf<List<CalEvent>>(emptyList()) }
+    LaunchedEffect(meetingAt) { meetingEvents = RecordingMeeting.eventsAround(meetingAt) }
+    val candidates = remember(meetingEvents, meetingAt) { meetingCandidates(meetingEvents, meetingAt) }
+    // 서비스가 일정을 못 읽고 지나갔으면(캘린더 상태를 늦게 앎 등) 화면이 읽은 일정 하나로 채운다. 이미 정한 녹음은 그대로
+    LaunchedEffect(liveId, sessionMeeting, candidates) {
+        if (liveId != null && sessionMeeting == MeetingState.None && candidates.size == 1) RecordingMeeting.pick(context, liveId, candidates.single())
+    }
+    val meeting = meetingView(candidates, if (liveId != null) sessionMeeting ?: MeetingState.None else null, nextMeeting)
+
     val permissions = buildList {
         add(Manifest.permission.RECORD_AUDIO)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
@@ -176,6 +199,18 @@ fun RecorderScreen(
                     names = attendees,
                     onAdd = { if (wide) runCatching { attendeeInput.requestFocus() } else editingAttendees = true },
                     modifier = Modifier.weight(1f).padding(start = 8.dp),
+                )
+            }
+            meeting?.let { view ->
+                MeetingBox(
+                    view = view,
+                    onPick = { e -> if (liveId != null) RecordingMeeting.pick(context, liveId, e) else RecordingMeeting.setNext(RecordingMeeting.Next.Pick(e.id)) },
+                    onOff = {
+                        if (liveId != null) RecordingMeeting.off(context, liveId) else RecordingMeeting.setNext(RecordingMeeting.Next.Off)
+                        announcer.show("이 녹음에는 캘린더 일정을 쓰지 않아요")
+                    },
+                    onReuse = { if (liveId != null) RecordingMeeting.reuse(context, liveId) else RecordingMeeting.setNext(null) },
+                    modifier = Modifier.padding(bottom = 8.dp),
                 )
             }
             RecorderCard(

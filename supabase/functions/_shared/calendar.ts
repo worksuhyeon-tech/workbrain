@@ -122,7 +122,8 @@ export interface GoogleEvent {
   htmlLink?: string;
   start?: { date?: string; dateTime?: string };
   end?: { date?: string; dateTime?: string };
-  attendees?: { self?: boolean; responseStatus?: string }[];
+  /** resource = 회의실 같은 자원(사람이 아님) */
+  attendees?: { self?: boolean; responseStatus?: string; displayName?: string; resource?: boolean }[];
   extendedProperties?: { private?: Record<string, string> };
 }
 
@@ -230,13 +231,35 @@ export interface CalEvent {
   link: string | null;
   /** 장소(없으면 null). 줄바꿈은 한 줄로 — 화면에서 제목 아래 한 줄로 보여서(11/15 사용자) */
   location: string | null;
+  /** 참석자 이름 — 녹음용 호출(purpose "record", FR-24b)에서만 준다. 이메일은 돌려주지 않는다 */
+  attendees?: string[];
+}
+
+/** 녹음에 채울 참석자 수·이름 길이 상한(FR-24b, Design §3.17) */
+export const MAX_RECORD_ATTENDEES = 20;
+export const MAX_ATTENDEE_NAME = 40;
+
+/**
+ * 녹음 참석자로 채울 이름: 나·거절한 사람·회의실(자원)·이름 없는 사람(이메일만)은 뺀다. 같은 이름은 한 번, 최대 20명·40자.
+ * 이메일은 서버 밖으로 내보내지 않는다(이름만으로 회의록 참석자 칸·이름 교정에 충분)
+ */
+export function attendeeNames(e: GoogleEvent): string[] {
+  const names: string[] = [];
+  for (const a of e.attendees ?? []) {
+    if (a.self || a.resource || a.responseStatus === "declined") continue;
+    const name = (a.displayName ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_ATTENDEE_NAME);
+    if (name && !names.includes(name)) names.push(name);
+    if (names.length === MAX_RECORD_ATTENDEES) break;
+  }
+  return names;
 }
 
 /**
  * 보여 줄 일정만: 취소된 일정·내가 거절한 일정·WB가 넣은 일정(할 일 줄에 아이콘으로 보이므로, 11/14 결정 ②)은 뺀다.
- * Google이 시각순으로 주지만 종일·시각 섞임을 위해 다시 정렬하지 않는다(화면 규칙이 정렬)
+ * Google이 시각순으로 주지만 종일·시각 섞임을 위해 다시 정렬하지 않는다(화면 규칙이 정렬).
+ * withAttendees = 녹음용(FR-24b): 일정마다 참석자 이름을 붙인다. 카드·브리핑용은 붙이지 않는다
  */
-export function visibleEvents(items: GoogleEvent[]): CalEvent[] {
+export function visibleEvents(items: GoogleEvent[], withAttendees = false): CalEvent[] {
   return items
     .filter((e) => e.status !== "cancelled")
     .filter((e) => !e.attendees?.some((a) => a.self && a.responseStatus === "declined"))
@@ -250,6 +273,7 @@ export function visibleEvents(items: GoogleEvent[]): CalEvent[] {
       allDay: !e.start!.dateTime,
       link: e.htmlLink ?? null,
       location: oneLine(e.location),
+      ...(withAttendees ? { attendees: attendeeNames(e) } : {}),
     }));
 }
 

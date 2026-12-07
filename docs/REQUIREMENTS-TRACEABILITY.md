@@ -43,6 +43,7 @@
 | FR-31 | 내 용어집(업무 단어 등록) | P1 | vocab_term·wb_vocab_add | 더보기 > 내 용어집 | TC-27 |
 | FR-32 | 업무 재개 카드 | P1.5(제안) | ActivityLog·FocusSession·Checkpoint | S03 상세·S02 | P1.5 TC(미정) |
 | FR-33 | 주간·월간 업무계획(DEC-81·87·88·95, Design §3.13) | P1 1단계(규칙 + □ 줄 AI) | Task(done_at·due)·Record·SourceProjectLink·ProjectStateVersion·Settings(my_names) → WorkPlan(0038, 기간마다 저장본 하나) | S02 화요일 카드·S09 더보기 '업무계획' 미리보기 | deno work_plan·plan_head, 앱 PlanDatesTest, DB dec95_work_plan.sql, 평가 plan-head.json |
+| FR-34 | 내 정리 규칙(DEC-118, 계획 learn-rules.plan.md) | P1 뒤 | ChangeProposal(task, approved·rejected, 11/12 이후)·Task(추가 뒤 고침) → 규칙 후보(설계 때 표) → 할 일 정리 입력 '내 정리 규칙' | 검토함 '규칙 후보' 묶음(새 화면 없음) | 설계 전 — 미리 돌려 보기·규칙 효과 시험(지난 기록 다시 정리), 4주 추가율 |
 
 ## 비기능
 

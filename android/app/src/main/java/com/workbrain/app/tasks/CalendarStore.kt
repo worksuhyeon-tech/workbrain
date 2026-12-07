@@ -80,13 +80,16 @@ object CalendarStore {
 
     private val events = mutableMapOf<String, Pair<Long, List<CalEvent>>>()
 
-    /** force(끌어 새로고침·[다시 시도])면 기억을 버리고 바로 부른다. 실패는 CalendarError로 */
-    suspend fun events(from: LocalDate, days: Int, force: Boolean): List<CalEvent> {
-        val key = "$from/$days"
+    /**
+     * force(끌어 새로고침·[다시 시도])면 기억을 버리고 바로 부른다. 실패는 CalendarError로.
+     * forRecord = 녹음 화면용(참석자 이름 포함, FR-24b) — 카드용과 따로 기억한다
+     */
+    suspend fun events(from: LocalDate, days: Int, force: Boolean, forRecord: Boolean = false): List<CalEvent> {
+        val key = "$from/$days${if (forRecord) "/record" else ""}"
         val hit = events[key]
         if (!force && hit != null && System.currentTimeMillis() - hit.first < EVENTS_TTL_MS) return hit.second
         try {
-            val list = Server.calendarEvents(from, days)
+            val list = Server.calendarEvents(from, days, forRecord)
             events[key] = System.currentTimeMillis() to list
             return list
         } catch (e: CalendarError) {

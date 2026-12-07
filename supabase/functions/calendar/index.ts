@@ -72,7 +72,7 @@ Deno.serve(withCors(async (req) => {
     switch (body.action) {
       case "connect": return reply(200, await connect(db, uid, who?.user?.email, body.return_to));
       case "disconnect": return reply(200, await disconnect(db, uid));
-      case "events": return reply(200, await events(db, uid, body.from, body.days));
+      case "events": return reply(200, await events(db, uid, body.from, body.days, body.purpose));
       case "insert": return reply(200, await insert(db, uid, body.task_id));
       case "sync": return reply(200, await sync(db, uid));
       case "remove": return reply(200, await remove(db, uid, body.task_ids, body.delete_event === true));
@@ -237,20 +237,24 @@ async function google(db: SupabaseClient, uid: string, path: string, init: Reque
 
 // ── 일정 읽기 ──
 
-async function events(db: SupabaseClient, uid: string, from: unknown, days: unknown) {
+/** purpose "record" = 녹음 화면(FR-24b, Design §3.17): 참석자 이름도 준다. 없으면 카드·브리핑용(참석자 없음) */
+async function events(db: SupabaseClient, uid: string, from: unknown, days: unknown, purpose: unknown) {
   const range = dayRange(from, days);
   if (!range) throw new BadInput("기간이 올바르지 않아요");
+  if (purpose !== undefined && purpose !== "record") throw new BadInput("알 수 없는 용도예요");
+  const forRecord = purpose === "record";
+  const attendeeFields = forRecord ? "self,responseStatus,displayName,resource" : "self,responseStatus";
   const q = new URLSearchParams({
     ...range,
     singleEvents: "true",
     orderBy: "startTime",
     maxResults: "250",
-    fields: "items(id,status,summary,location,htmlLink,start,end,attendees(self,responseStatus),extendedProperties/private)",
+    fields: `items(id,status,summary,location,htmlLink,start,end,attendees(${attendeeFields}),extendedProperties/private)`,
   });
   const res = await google(db, uid, `?${q}`);
   if (!res.ok) throw await googleError(res);
   const json = await res.json();
-  return { events: visibleEvents((json.items ?? []) as GoogleEvent[]) };
+  return { events: visibleEvents((json.items ?? []) as GoogleEvent[], forRecord) };
 }
 
 // ── 넣기·고치기·빼기 ──

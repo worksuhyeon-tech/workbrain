@@ -97,6 +97,8 @@ class RecordingService : Service() {
         runningSince = SystemClock.elapsedRealtime()
         _state.value = RecState(RecStatus.RECORDING, d.name, RecordingStore.title(d))
         handler.post(tick)
+        // 이 시각의 캘린더 회의 일정으로 제목·참석자·프로젝트를 채운다(FR-24b). 화면을 닫아도 끝나게 서비스가 부른다
+        RecordingMeeting.onStarted(this, d.name)
     }
 
     private fun elapsed(): Long =

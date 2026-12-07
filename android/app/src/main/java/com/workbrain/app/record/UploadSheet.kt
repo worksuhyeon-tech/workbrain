@@ -146,7 +146,8 @@ private fun defaultKind(s: RecordingSession) = if (s.channel == "call-share" || 
 /**
  * 올리기 창 앞뒤 처리: 동의 여부 확인 → 창 → 제목 저장 → 백그라운드 올리기 시작.
  * 기록 탭(가져온 파일·[올리기])과 녹음 화면(정지 뒤)이 같이 쓴다(DEC-89).
- * initialKind: 종류 처음 값(마이크 길게로 시작한 녹음은 '혼자 메모'), null이면 defaultKind. onStarted: 올리기를 맡긴 뒤
+ * initialKind: 종류 처음 값(마이크 길게로 시작한 녹음은 '혼자 메모'), null이면 defaultKind.
+ * 캘린더 회의 일정으로 채운 녹음은 어디서 시작했든 '회의'로 연다(FR-24b, 12/7 결정). onStarted: 올리기를 맡긴 뒤
  */
 @Composable
 fun UploadSheetHost(target: RecordingSession, initialKind: String?, onDismiss: () -> Unit, onStarted: () -> Unit) {
@@ -161,7 +162,7 @@ fun UploadSheetHost(target: RecordingSession, initialKind: String?, onDismiss: (
         title = target.title,
         needConsent = needConsent,
         initialAttendees = target.attendees,
-        initialKind = initialKind ?: defaultKind(target),
+        initialKind = if (target.meetingUsed) "meeting" else initialKind ?: defaultKind(target),
         onDismiss = onDismiss,
         onConfirm = { title, kind, consentGiven, attendees ->
             // 올리는 작업이 기기 메타에서 제목을 읽어 서버 기록을 만들므로, 시작 전에 먼저 적어 둔다

@@ -24,6 +24,8 @@ data class CalEvent(
     val link: String? = null,
     /** 장소(없으면 null) — 제목 아래 회색 작은 줄(11/15 사용자) */
     val location: String? = null,
+    /** 참석자 이름(나·거절·회의실 빼고) — 녹음용으로 읽을 때만 온다(FR-24b) */
+    val attendees: List<String> = emptyList(),
 )
 
 enum class CalendarStatus { OFF, ON, BROKEN }

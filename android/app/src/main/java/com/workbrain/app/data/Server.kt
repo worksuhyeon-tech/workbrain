@@ -993,8 +993,12 @@ object Server {
     }
 
     /** 서울 날짜 from부터 days일(1~8)의 보여 줄 일정(취소·거절·WB가 넣은 일정은 서버가 뺌) */
-    suspend fun calendarEvents(from: LocalDate, days: Int): List<CalEvent> {
-        val json = calendarCall(buildJsonObject { put("action", "events"); put("from", from.toString()); put("days", days) })
+    /** forRecord = 녹음 화면(FR-24b): 일정마다 참석자 이름도 받는다(카드·브리핑은 받지 않음) */
+    suspend fun calendarEvents(from: LocalDate, days: Int, forRecord: Boolean = false): List<CalEvent> {
+        val json = calendarCall(buildJsonObject {
+            put("action", "events"); put("from", from.toString()); put("days", days)
+            if (forRecord) put("purpose", "record")
+        })
         return planJson.decodeFromJsonElement(ListSerializer(CalEvent.serializer()), json["events"] ?: JsonArray(emptyList()))
     }
 

@@ -1,6 +1,7 @@
 package com.workbrain.app.record
 
 import android.content.Context
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
@@ -37,6 +38,8 @@ data class RecordingSession(
     val addedAt: Long = startedAt,
     /** 녹음 중 '현재 지점 표시'로 남긴 시각(녹음 시작부터 ms, DEC-68). 지금은 기기에만 있고 서버로 올리지 않는다 */
     val bookmarks: List<Long> = emptyList(),
+    /** 캘린더 회의 일정으로 채운 녹음(FR-24b) — 올리기 창 종류를 '회의'로 시작한다 */
+    val meetingUsed: Boolean = false,
 ) {
     /** 서버에 음성이 다 올라가 있어 기기 사본이 없어도 되는 상태 */
     val serverHasAudio get() = serverState == "uploaded" || serverState == "ready"
@@ -76,13 +79,16 @@ object RecordingStore {
 
     private fun root(context: Context) = File(context.filesDir, "recordings").apply { mkdirs() }
 
+    /** 앱 녹음의 처음 이름 '녹음 12/7 10:00'. 일정으로 채운 제목을 [빼기]하면 이 이름으로 돌아간다(FR-24b) */
+    fun defaultTitle(startedAt: Long): String = "녹음 " + SimpleDateFormat("M/d HH:mm", Locale.KOREA).format(Date(startedAt))
+
     fun create(context: Context): File {
         val now = Date()
         val id = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(now)
         val dir = File(root(context), id).apply { mkdirs() }
         write(dir, JSONObject()
             .put("id", id)
-            .put("title", "녹음 " + SimpleDateFormat("M/d HH:mm", Locale.KOREA).format(now))
+            .put("title", defaultTitle(now.time))
             .put("startedAt", now.time)
             .put("status", "recording")
             .put("durationMs", 0L)
@@ -118,56 +124,83 @@ object RecordingStore {
 
     fun title(dir: File): String = read(dir)?.optString("title").orEmpty()
 
-    fun setTitle(dir: File, title: String) {
-        val m = read(dir) ?: return
-        write(dir, m.put("title", title))
-    }
+    fun startedAt(dir: File): Long? = read(dir)?.optLong("startedAt")?.takeIf { it > 0 }
 
-    fun setAttendees(dir: File, names: List<String>) {
-        val m = read(dir) ?: return
-        write(dir, m.put("attendees", org.json.JSONArray(names)))
-    }
+    fun setTitle(dir: File, title: String) = update(dir) { it.put("title", title) }
+
+    fun setAttendees(dir: File, names: List<String>) = update(dir) { it.put("attendees", JSONArray(names)) }
 
     private fun attendees(m: JSONObject): List<String> =
         m.optJSONArray("attendees")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty()
 
     fun readAttendees(dir: File): List<String> = read(dir)?.let(::attendees).orEmpty()
 
-    fun setProject(dir: File, project: ChosenProject?) {
-        val m = read(dir) ?: return
+    fun setProject(dir: File, project: ChosenProject?) = update(dir) { putProject(it, project) }
+
+    private fun putProject(m: JSONObject, project: ChosenProject?) {
         if (project == null) {
             m.remove("projectId"); m.remove("projectName")
         } else {
             m.put("projectId", project.id).put("projectName", project.name)
         }
-        write(dir, m)
     }
 
-    fun readProject(dir: File): ChosenProject? {
-        val m = read(dir) ?: return null
+    private fun project(m: JSONObject): ChosenProject? {
         val id = m.optString("projectId").ifEmpty { return null }
         return ChosenProject(id, m.optString("projectName"))
     }
 
-    fun addBookmark(dir: File, atMs: Long) {
-        val m = read(dir) ?: return
-        val list = m.optJSONArray("bookmarks") ?: org.json.JSONArray()
-        write(dir, m.put("bookmarks", list.put(atMs)))
+    fun readProject(dir: File): ChosenProject? = read(dir)?.let(::project)
+
+    // ── 캘린더 회의 일정(FR-24b, Design §3.17): meeting = {off:true} 또는 일정·채운 것. 없으면 아직 안 정함 ──
+
+    fun readMeeting(dir: File): MeetingState = read(dir)?.let(::meeting) ?: MeetingState.None
+
+    private fun meeting(m: JSONObject): MeetingState {
+        val j = m.optJSONObject("meeting") ?: return MeetingState.None
+        if (j.optBoolean("off")) return MeetingState.Off
+        val added = j.optJSONArray("added")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty()
+        val project = j.optString("projectId").ifEmpty { null }?.let { ChosenProject(it, j.optString("projectName")) }
+        return MeetingState.Used(
+            MeetingUse(j.optString("eventId"), j.optString("title"), j.optString("start"), j.optString("end"), j.optBoolean("titleSet"), added, project),
+        )
+    }
+
+    private fun putMeeting(m: JSONObject, state: MeetingState) {
+        when (state) {
+            MeetingState.None -> m.remove("meeting")
+            MeetingState.Off -> m.put("meeting", JSONObject().put("off", true))
+            is MeetingState.Used -> m.put("meeting", JSONObject()
+                .put("eventId", state.use.eventId).put("title", state.use.title)
+                .put("start", state.use.start).put("end", state.use.end)
+                .put("titleSet", state.use.titleSet).put("added", JSONArray(state.use.added))
+                .apply { state.use.project?.let { put("projectId", it.id).put("projectName", it.name) } })
+        }
+    }
+
+    /**
+     * 일정 상태와 제목·참석자·프로젝트를 한 번에 바꾼다(읽고 고쳐 쓰는 사이에 화면·서비스가 끼어들지 않게).
+     * change가 null을 돌려주면 그대로 둔다
+     */
+    fun changeMeeting(dir: File, change: (RecDraft, MeetingState) -> Pair<RecDraft, MeetingState>?) = update(dir) { m ->
+        val draft = RecDraft(m.optString("title"), attendees(m), project(m))
+        val (next, state) = change(draft, meeting(m)) ?: return@update
+        m.put("title", next.title).put("attendees", JSONArray(next.attendees))
+        putProject(m, next.project)
+        putMeeting(m, state)
+    }
+
+    fun addBookmark(dir: File, atMs: Long) = update(dir) { m ->
+        m.put("bookmarks", (m.optJSONArray("bookmarks") ?: JSONArray()).put(atMs))
     }
 
     private fun bookmarks(m: JSONObject): List<Long> =
         m.optJSONArray("bookmarks")?.let { a -> List(a.length()) { a.optLong(it) } }.orEmpty()
 
     /** 조각이 확정될 때마다 기록해 두면, 강제 종료 뒤에도 어디까지 남았는지 안다 */
-    fun updateProgress(dir: File, confirmedMs: Long) {
-        val m = read(dir) ?: return
-        write(dir, m.put("confirmedMs", confirmedMs))
-    }
+    fun updateProgress(dir: File, confirmedMs: Long) = update(dir) { it.put("confirmedMs", confirmedMs) }
 
-    fun finish(dir: File, durationMs: Long, status: String = "stopped") {
-        val m = read(dir) ?: return
-        write(dir, m.put("status", status).put("durationMs", durationMs))
-    }
+    fun finish(dir: File, durationMs: Long, status: String = "stopped") = update(dir) { it.put("status", status).put("durationMs", durationMs) }
 
     fun dir(context: Context, id: String) = File(root(context), id)
 
@@ -175,20 +208,17 @@ object RecordingStore {
         dir.listFiles { f -> f.name.startsWith("seg-") && f.name.endsWith(".m4a") }.orEmpty().sortedBy { it.name }
 
     /** 올리기 진행 상태를 기록해 두어 앱을 다시 열어도 이어서 처리할 수 있게 한다 */
-    fun setServer(dir: File, recordId: String, serverState: String?, serverError: String? = null) {
-        val m = read(dir) ?: return
+    fun setServer(dir: File, recordId: String, serverState: String?, serverError: String? = null) = update(dir) { m ->
         m.put("recordId", recordId).put("serverState", serverState ?: "")
         if (serverError != null) m.put("serverError", serverError) else m.remove("serverError")
         if (serverState == "ready" && !m.has("readyAt")) m.put("readyAt", System.currentTimeMillis())
-        write(dir, m)
     }
 
     /** 기기 음성 조각만 지운다. 서버 기록 연결(회의록 보기)은 남긴다 */
     fun deleteAudio(dir: File) {
         audioFiles(dir).forEach { it.delete() }
         File(dir, "upload.m4a").delete()
-        val m = read(dir) ?: return
-        write(dir, m.put("audioDeletedAt", System.currentTimeMillis()))
+        update(dir) { it.put("audioDeletedAt", System.currentTimeMillis()) }
     }
 
     /** 올리지 않은 녹음을 버리거나 휴지통에서 영구 삭제할 때: 세션 통째로 지운다(서버 기록은 그대로) */
@@ -202,15 +232,10 @@ object RecordingStore {
      */
     fun trash(dir: File) {
         deleteAudio(dir)
-        val m = read(dir) ?: return
-        write(dir, m.put("trashedAt", System.currentTimeMillis()))
+        update(dir) { it.put("trashedAt", System.currentTimeMillis()) }
     }
 
-    fun restore(dir: File) {
-        val m = read(dir) ?: return
-        m.remove("trashedAt")
-        write(dir, m)
-    }
+    fun restore(dir: File) = update(dir) { it.remove("trashedAt") }
 
     /**
      * 처리 완료 후 7일 지난 기기 음성과, 휴지통에서 30일 지난 줄을 지운다. 앱을 열 때마다 부른다.
@@ -271,11 +296,24 @@ object RecordingStore {
                 trashedAt = m.optLong("trashedAt").takeIf { m.has("trashedAt") },
                 addedAt = m.optLong("addedAt", m.optLong("startedAt")),
                 bookmarks = bookmarks(m),
+                meetingUsed = meeting(m) is MeetingState.Used,
             )
         }.sortedByDescending { it.addedAt }
 
     private fun read(dir: File): JSONObject? =
         runCatching { JSONObject(File(dir, META).readText()) }.getOrNull()
+
+    /**
+     * 메타를 읽고 고쳐 쓰는 것은 한 번에 하나만: 녹음 서비스(10초마다 확정 시각)·녹음 화면(참석자·프로젝트)·
+     * 일정 채우기(FR-24b)가 같은 파일을 고쳐, 동시에 쓰면 한쪽 변경이 사라질 수 있다
+     */
+    private val lock = Any()
+
+    private fun update(dir: File, change: (JSONObject) -> Unit) = synchronized(lock) {
+        val m = read(dir) ?: return@synchronized
+        change(m)
+        write(dir, m)
+    }
 
     // 쓰는 도중 종료돼도 메타 파일이 깨지지 않게 임시 파일에 쓰고 바꿔 끼운다
     private fun write(dir: File, json: JSONObject) {
