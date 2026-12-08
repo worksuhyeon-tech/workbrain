@@ -119,7 +119,10 @@ function buildServer(db: SupabaseClient): McpServer {
     title: "할 일 넣기",
     description: "WorkBrain에 할 일 하나를 바로 넣는다(검토함을 거치지 않음). 날짜·시각은 한국 시간 기준으로 계산해서 넣는다. " +
       "기한이 '다음 주'처럼 날짜로 정할 수 없으면 due_text에 그 말을 그대로. 곳(place)을 말하지 않았으면 비워 두면 '정리 안 됨'에 들어간다. " +
-      "다른 사람이 할 일(팔로업)이면 person에 그 사람 이름.",
+      "다른 사람이 할 일(팔로업)이면 person에 그 사람 이름. " +
+      // 12/8 사용자 결정: 회의록에서 뽑은 할 일이 검토함 없이 한꺼번에 들어가지 않게, 여러 개면 먼저 보여 주고 고르게 한다
+      "여러 개를 한꺼번에 넣을 때(회의록·메모·대화에서 할 일을 뽑을 때 등)는 넣기 전에 넣을 목록(제목·곳·기한·담당)을 먼저 보여 주고, " +
+      "사용자가 고르거나 고친 뒤에 넣는다. 사용자가 할 일 하나를 콕 집어 넣으라고 하면 바로 넣는다.",
     inputSchema: {
       title: z.string().describe("할 일 제목(1~200자)"),
       due_date: z.string().optional().describe("기한 날짜 YYYY-MM-DD(한국 날짜)"),
@@ -128,7 +131,7 @@ function buildServer(db: SupabaseClient): McpServer {
       place: z.string().optional().describe("프로젝트·반복실행 이름(list_places). 비우면 '정리 안 됨'"),
       person: z.string().optional().describe("다른 사람이 할 일이면 그 사람 이름(팔로업). 내 할 일이면 비움"),
       priority: z.number().int().optional().describe("1 높음 · 2 보통(기본) · 3 낮음"),
-      subtasks: z.array(z.string()).optional().describe("하위 할 일 제목 목록(최대 20개)"),
+      subtasks: z.array(z.string()).optional().describe("하위 할 일 제목 목록(최대 20개). 실제로 할 행동만 넣는다 — 메일에 쓸 내용·규칙 같은 메모는 넣지 않는다"),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
   }, (input) =>

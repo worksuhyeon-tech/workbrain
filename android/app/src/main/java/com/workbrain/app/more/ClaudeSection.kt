@@ -144,9 +144,9 @@ private fun StatusLine(pill: (@Composable () -> Unit)?, text: String, button: (@
 private fun Setup(onCopy: (String) -> Unit) {
     Column(Modifier.padding(top = 12.dp)) {
         listOf(
-            "claude.ai › 설정 › 커넥터 › 사용자 지정 커넥터 추가",
-            "주소를 넣고, 고급 설정 › OAuth Client ID에 아래 값을 넣어요(비밀은 비워 둠)",
-            "[연결] → WorkBrain 허락 화면에서 [허락]",
+            "claude.ai › 사용자 지정(Customize) › 커넥터 › [+] › 사용자 지정 커넥터 추가",
+            "주소를 넣고 [계속] → OAuth › 'Your own OAuth client'에 아래 Client ID를 넣어요(비밀은 비워 둠)",
+            "[추가] → WorkBrain 허락 화면에서 [허락]",
         ).forEachIndexed { i, step ->
             Text("${i + 1}. $step", style = MaterialTheme.typography.bodySmall, color = Wb.colors.body, modifier = Modifier.padding(vertical = 2.dp))
         }

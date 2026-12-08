@@ -98,10 +98,10 @@ export function ClaudeSection({ onToast }: { onToast: (text: string) => void }) 
         <div className="mb-6 grid gap-2">
           <ol className="mb-1 list-decimal pl-5 text-sm leading-relaxed text-body">
             <li>
-              claude.ai › 설정 › 커넥터 › <b>사용자 지정 커넥터 추가</b>
+              claude.ai › 사용자 지정(Customize) › 커넥터 › [+] › <b>사용자 지정 커넥터 추가</b>
             </li>
-            <li>주소를 넣고, 고급 설정 › OAuth Client ID에 아래 값을 넣어요(비밀은 비워 둠)</li>
-            <li>[연결] → WorkBrain 허락 화면에서 [허락]</li>
+            <li>주소를 넣고 [계속] → OAuth › 'Your own OAuth client'에 아래 Client ID를 넣어요(비밀은 비워 둠)</li>
+            <li>[추가] → WorkBrain 허락 화면에서 [허락]</li>
           </ol>
           {(
             [

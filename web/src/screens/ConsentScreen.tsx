@@ -109,7 +109,7 @@ export function ConsentScreen({ signedIn }: { signedIn: boolean }) {
       ) : step.kind === 'gone' ? (
         <>
           <Head title="연결 요청이 끝났어요" />
-          <p className="text-[13px] leading-relaxed text-muted">시간이 지났거나 이미 처리한 요청이에요. Claude 설정 › 커넥터에서 [연결]을 다시 눌러 주세요.</p>
+          <p className="text-[13px] leading-relaxed text-muted">시간이 지났거나 이미 처리한 요청이에요. claude.ai › 사용자 지정 › 커넥터에서 [연결]을 다시 눌러 주세요.</p>
         </>
       ) : step.kind === 'leaving' ? (
         <div className="text-center">

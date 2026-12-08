@@ -1291,7 +1291,7 @@ create table tombstone (
 |---|---|
 | 주소 | `https://xupzzlpmysnljxlmygjy.supabase.co/functions/v1/mcp` — Edge Function `mcp`, MCP Streamable HTTP. 상태를 두지 않는다(요청마다 새 서버, JSON 응답, 세션 ID 없음). 공식 TypeScript SDK(`WebStandardStreamableHTTPServerTransport`, Supabase 안내와 같은 판)·zod. `--no-verify-jwt`로 배포하고 열쇠는 안에서 검사(열쇠 없는 첫 요청에 안내를 돌려줘야 해서) |
 | 열쇠 발급 | Supabase Auth OAuth 2.1 서버(issuer `…/auth/v1`, authorize·token·jwks, PKCE S256, 서명 ES256 — 12/7 켬). 열쇠 수명은 로그인 열쇠와 같고(1시간), 새로 고침 열쇠는 쓸 때마다 바뀐다 |
-| Claude 등록 | **미리 등록한 'Claude' OAuth 앱 하나**(대시보드 › Authentication › OAuth Server, 공개 클라이언트·비밀 없음, 돌아갈 주소 `https://claude.ai/api/mcp/auth_callback` 하나만 — 글자까지 같아야 함). 자동 등록(DCR)은 끈 채로 둔다(모르는 프로그램이 스스로 등록하지 못함). 12/8 discovery 확인: Supabase는 Claude 기본값인 '공식 신원(CIMD)'을 알리지 않고(`client_id_metadata_document_supported` 없음) `registration_endpoint`도 없어, Claude 커넥터 추가 때 고급 설정 'OAuth Client ID'에 이 앱의 ID를 넣는다(비밀 칸은 비움) |
+| Claude 등록 | **미리 등록한 'Claude' OAuth 앱 하나**(대시보드 › Authentication › OAuth Server, 공개 클라이언트·비밀 없음, 돌아갈 주소 `https://claude.ai/api/mcp/auth_callback` 하나만 — 글자까지 같아야 함). 자동 등록(DCR)은 끈 채로 둔다(모르는 프로그램이 스스로 등록하지 못함). 12/8 discovery 확인: Supabase는 Claude 기본값인 '공식 신원(CIMD)'을 알리지 않고(`client_id_metadata_document_supported` 없음) `registration_endpoint`도 없어, Claude 커넥터 추가 때 OAuth › 'Your own OAuth client'에 이 앱의 ID를 넣는다(비밀 칸은 비움. 12/8 실연결 때 claude.ai 메뉴는 사용자 지정(Customize) › 커넥터 › [+] › 사용자 지정 커넥터 추가 — 글자는 바뀔 수 있음) |
 | Claude Code | claude.ai 계정으로 로그인한 Claude Code는 claude.ai 커넥터를 그대로 불러온다(지금 Supabase·Gmail 커넥터가 그렇게 보임) → 따로 등록하지 않는다. `claude mcp add`로 직접 붙이면 Claude Code 자체 신원 + localhost 돌아갈 주소라 등록된 앱과 달라 막힌다(쓰지 않음) |
 | 발견 | 열쇠 없거나 틀린 요청 → **401** + `WWW-Authenticate: Bearer resource_metadata="…/functions/v1/mcp/.well-known/oauth-protected-resource"`. 그 주소(GET, 열쇠 없이)는 `{resource: "…/functions/v1/mcp", authorization_servers: ["…/auth/v1"], bearer_methods_supported: ["header"]}`. Claude는 첫 항목 issuer의 `/.well-known/oauth-authorization-server/auth/v1`을 읽는다(12/7 확인) |
 | 열쇠 검사 | ① `Authorization: Bearer` 열쇠를 `auth.getUser(열쇠)`로 서버에 묻는다 — 서명만 보지 않고 세션이 살아 있는지까지(끊은 뒤 남은 열쇠도 함수에서는 바로 막힘) ② 열쇠 안 `client_id`가 비밀 `MCP_CLIENT_ID`(등록한 Claude 앱 ID)와 같아야 한다 — 앱·웹 로그인 열쇠나 다른 OAuth 앱 열쇠로는 못 씀 ③ 하나라도 틀리면 401(위 안내 머리). 401을 받으면 Claude가 새로 고침 열쇠로 다시 받거나 [연결]을 다시 띄운다 |
@@ -1307,7 +1307,7 @@ create table tombstone (
 | `today_tasks` (읽기) | 앱 오늘 탭과 같은 묶음(`groupToday`): 지연 · 오늘 · 챙길 팔로업 · 오늘 끝낸 개수. 보관된 곳 것은 뺀다(보류는 서버가 기한을 비워 저절로 빠짐) | 없음 | 묶음마다 `- 제목 · 오후 3:00 · 곳(· 담당 ○○)`, 순서는 앱 기본 '우선순위순'(우선순위 → 기한 → 시각 → 제목, `taskComparator('priority')`). 비면 '오늘 마감인 할 일이 없어요' |
 | `find_tasks` (읽기) | 할 일 찾기. `query`가 있으면 서버 검색 `wb_search`(할 일만, 제목·내용 글자, 최신 30건 — 검색 화면과 같은 규칙), 없으면 그 곳의 안 끝난 할 일(기한순, 최대 50) | `query`(2자 이상) · `place` · `include_done`(기본 아니오) — `query`·`place` 중 하나는 있어야 | 줄마다 `- 제목 · 곳 · 기한 · (완료/보류/팔로업 ○○)`, 넘치면 '외 N개 — 더 좁혀 주세요' |
 
-- **`add_task` 칸 규칙**: `title` 1~200자(빠른 입력 `MAX_TITLE`). `due_date` `YYYY-MM-DD`. `due_time` `HH:MM`(24시간, 서울) — `due_date`가 있어야 하고 저장은 `{날짜}T{시각}+09:00`(웹 `quickToEdit`와 같음). `due_text` 모호한 기한 원문('다음 주'·'이번 달 안') — 날짜로 바꾸지 않고 `due_ambiguous=true`, `due_date`와 같이 오면 넣지 않고 하나만 달라고 돌려줌. `person` 담당자 이름 → 팔로업(`owner_kind='other'`, `assignee`), 없으면 내 할 일(`'me'`). `priority` 1 높음·2 보통·3 낮음, 기본 2. `subtasks` 하위 제목 목록(최대 20개, 각 1~200자) — 곳은 서버가 상위 것을 넣고 기한은 없음(FR-23a). 반복·미리 알림·캘린더는 칸이 없다(앱에서).
+- **`add_task` 칸 규칙**: `title` 1~200자(빠른 입력 `MAX_TITLE`). `due_date` `YYYY-MM-DD`. `due_time` `HH:MM`(24시간, 서울) — `due_date`가 있어야 하고 저장은 `{날짜}T{시각}+09:00`(웹 `quickToEdit`와 같음). `due_text` 모호한 기한 원문('다음 주'·'이번 달 안') — 날짜로 바꾸지 않고 `due_ambiguous=true`, `due_date`와 같이 오면 넣지 않고 하나만 달라고 돌려줌. `person` 담당자 이름 → 팔로업(`owner_kind='other'`, `assignee`), 없으면 내 할 일(`'me'`). `priority` 1 높음·2 보통·3 낮음, 기본 2. `subtasks` 하위 제목 목록(최대 20개, 각 1~200자) — 곳은 서버가 상위 것을 넣고 기한은 없음(FR-23a). 반복·미리 알림·캘린더는 칸이 없다(앱에서). **여러 개 넣기(12/8 사용자 결정)**: 도구 설명에 '여러 개를 한꺼번에 넣을 때(회의록·메모에서 뽑을 때)는 넣기 전에 목록(제목·곳·기한·담당)을 먼저 보여 주고 사용자가 고르거나 고친 뒤 넣는다, 하나를 콕 집어 말하면 바로 넣는다'와 `subtasks`는 '실제로 할 행동만(메일에 쓸 내용·규칙 같은 메모는 넣지 않음)'을 적는다 — 검토함 없이 바로 들어가는 길이라 확인을 Claude 대화 안에서 받는다(스킬로 따로 두지 않음: 웹·폰·Claude Code에 같이 적용되고 따로 고칠 일이 없음).
 - **`place` 찾기(DEC-120)**: 보관 안 된 곳에서 ① 이름이 똑같은 것 → ② 없으면 이름에 들어간 것(대소문자·띄어쓰기 무시)이 하나면 그곳. 둘 이상이면 넣지 않고 후보 이름을 돌려주고, 없으면 넣지 않고 `list_places`를 보라고 돌려준다(오류 결과 — Claude가 사용자에게 묻거나 고쳐서 다시 부름). **`place`를 안 주면 '정리 안 됨'**(프로젝트·반복실행 없음)에 넣고 결과 글에 그렇게 적는다. 앱 빠른 입력처럼 못 찾은 이름을 제목에 남기지는 않는다(대화로 바로 고칠 수 있어서).
 - **넣는 순서**: 상위 한 줄 → 하위를 한 번에. 하위만 실패하면 상위는 그대로 두고 '할 일은 넣었고 하위 N개는 못 넣었어요'로 돌려준다. 보관된 곳(WB409)·권한·길이 오류는 사용자 문구로 바꿔 오류 결과로.
 - **도구 표시**: 읽기 셋은 `readOnlyHint: true`, `add_task`는 `readOnlyHint: false, destructiveHint: false`. Claude 쪽 '도구마다 허락 묻기'는 사용자가 정한다(기본 그대로 권함).
@@ -1318,7 +1318,7 @@ create table tombstone (
 - Supabase가 `https://workbrain-web.vercel.app/oauth/consent?authorization_id=…`로 보낸다(12/7 Authorization Path·Site URL 설정).
 - **로그인 전**: 로그인 화면과 같은 2패널에 'Claude 연결 — 먼저 로그인해 주세요' + [Google로 로그인]. Google 로그인은 웹 첫 주소로 돌아오므로, 누를 때 이 주소를 탭 저장소(sessionStorage)에 적어 두고 로그인 뒤 그리로 보낸다(10분 지나면 버림 — 허락 요청도 곧 끝남, 이 웹의 `/oauth/consent`가 아니면 버림).
 - **로그인 뒤**: `auth.oauth.getAuthorizationDetails(id)` → 이미 허락한 적 있으면 받은 `redirect_url`로 바로 이동. 아니면 허락 묻기: 클라이언트 이름(Claude)·돌아갈 곳 호스트(`redirect_uri`의 호스트 — MCP 규격상 보여 줘야 함), 할 수 있는 것 3줄·못 하는 것 1줄·**Anthropic으로 가는 데이터 고지**, 로그인 계정, [거절]·[허락] → `denyAuthorization`·`approveAuthorization`(`skipBrowserRedirect`로 돌아갈 주소만 받고 화면이 넘김). 넘어가기 전 '연결했어요 — claude.ai로 돌아가는 중…'이 잠깐 보인다.
-- **끝난 요청**(시간 지남·이미 처리·잘못된 ID): '연결 요청이 끝났어요 — Claude 설정 › 커넥터에서 [연결]을 다시 눌러 주세요'.
+- **끝난 요청**(시간 지남·이미 처리·잘못된 ID): '연결 요청이 끝났어요 — claude.ai › 사용자 지정 › 커넥터에서 [연결]을 다시 눌러 주세요'.
 - 폭 760 이하(폰 Claude 앱에서 연결)에서는 로그인 화면처럼 왼쪽 소개를 숨긴다.
 
 #### 4.8.4 'Claude 연결' 칸 — 웹 설정 + 앱 더보기(12/8 사용자: 둘 다)
@@ -1326,7 +1326,7 @@ create table tombstone (
 - **자리**: 웹은 설정 '구글 캘린더' 다음(목업 `#claude`), 앱은 더보기 '구글 캘린더' 칸 다음 — 글·상태·단추는 웹과 같다(앱 칸 모양은 더보기 구글 캘린더 칸을 따름). 연결 자체는 Claude 쪽 [연결]에서 시작하므로 두 곳 모두 '보기·끊기·연결 방법'만.
 - **상태**: 웹은 `auth.oauth.listGrants()`, 앱은 같은 서버 주소 `GET /auth/v1/user/oauth/grants`(로그인 열쇠로, supabase-js가 부르는 것과 같음)에서 등록한 Claude 앱 ID → '연결됨 · 12/8 연결 · 마지막 사용 오늘 오후 3:10 (할 일 넣기)'. 마지막 사용은 접근 기록 최신 한 줄.
 - **[연결 끊기]**: 웹 `auth.oauth.revokeGrant({ clientId })`, 앱 `DELETE /auth/v1/user/oauth/grants?client_id=…` → 그 앱의 세션·새로 고침 열쇠가 지워지고, 함수의 `getUser` 검사로 다음 호출부터 401. 안내: Claude에서 커넥터를 지워도 WB 허락은 남으니 여기서도 끊기.
-- **연결 안 됨**: 순서 3줄(claude.ai › 설정 › 커넥터 › 사용자 지정 커넥터 추가 → 주소 + 고급 설정 OAuth Client ID → [연결] → [허락]) + 주소·Client ID [복사]. Client ID는 비밀이 아니라 웹·앱에 상수로 둔다.
+- **연결 안 됨**: 순서 3줄(claude.ai › 사용자 지정 › 커넥터 › [+] › 사용자 지정 커넥터 추가 → 주소 + OAuth 'Your own OAuth client'에 Client ID → [추가] → [허락]) + 주소·Client ID [복사]. Client ID는 비밀이 아니라 웹·앱에 상수로 둔다.
 - 알림 문구 3줄: 바로 들어감·정리 안 됨 / Anthropic 전송 범위(할 일 제목·곳·기한·담당자 이름, 회의록·녹음·전사는 안 열림) / 끊기.
 
 #### 4.8.5 접근 기록 `mcp_call`(서버 0048)
@@ -1663,6 +1663,7 @@ Plan 로드맵에 정렬(마감일 임의 설정 금지):
 | 0.1.63 | 2026-12-07 | DEC-117: §3.17 FR-24b 개정 — 프로젝트는 브리핑과 같은 짐작(WB 할 일 일정은 회의 아님·서버 `taskId` 뺌), 녹음 화면 칸 두 줄·올리기 창 '가져왔어요' 줄 뺌, 일정 쓴 녹음은 종류 '회의', 브리핑 [녹음 시작] 안 넣음. 서버 `purpose: "record"` = 참석자 이름(회의실 빼기). 구현: `record/MeetingMatch`·`RecordingMeeting`·`MeetingBox`, 메타 `meeting`, 메타 고쳐 쓰기 한 번에 하나 | Claude Code |
 | 0.1.64 | 2026-12-08 | DEC-119: §3.24 오늘 마감 알림(FR-24 P1.5) — 매일 9시·1시 요약 알림 하나('오늘 마감 N개 남았어요'), 미리 알림 없는 오늘 마감 내 할 일만, 울리는 순간 서버에서 다시 읽기(없으면 안 울림), 채널 `due_digest`, 누르면 오늘 탭, 설정 없음. P1.5 나머지는 닫음. 구현: `reminders/DueDigest`·`tasks/Reminders.kt` | Claude Code |
 | 0.1.65 | 2026-12-08 | DEC-120: §4.8 Claude 커넥터 자세히 — 연결 구조(미리 등록한 Claude 앱·DCR 끔 유지, Claude Code는 claude.ai 커넥터 그대로, 401+보호 자원 안내, getUser+client_id 검사, 열쇠 권한은 앱과 같음), 도구 넷(`list_places`·`add_task`·`today_tasks`·`find_tasks`)과 칸 규칙(곳 없으면 정리 안 됨), 허락 화면 `/oauth/consent`, 설정 'Claude 연결', 접근 기록 `mcp_call`(0048), 시험. 목업 `workbrain-oauth-consent.html`·설정 #claude | Claude Code |
+| 0.1.66 | 2026-12-08 | §4.8 실연결 뒤 고침: `add_task` 도구 설명에 '여러 개면 넣기 전에 목록 먼저 보여 주기'·하위 할 일은 실제 행동만(사용자 결정), claude.ai 메뉴 이름(사용자 지정 › 커넥터 › [+] › 사용자 지정 커넥터 추가, OAuth 'Your own OAuth client')으로 안내 문구 고침 | Claude Code |
 | 0.1.62 | 2026-12-07 | DEC-116: §4.8 MCP를 '읽기 전용·4종 클라이언트·P3'에서 'Claude 커넥터 하나·읽기 + 할 일 넣기(검토함·출처 없이 바로)·WB 구글 로그인으로 연결·P1 뒤 다음 후보'로 개정 | Claude Code |
 | 0.1.57 | 2026-11-19 | DEC-112: 할 일 정리 지시문 v6(결정을 반영하는 일도 할 일, 곁들인 말·대상 없는 조각·받아쓰기 앱 안내 문구 제외), S05 결정과 겹치는 후보 접기 폐지(DEC-48·85), 삼성 '화자 분리 끔' txt 가져오기(§6.13) | Claude Code |
 | 0.1.56 | 2026-11-19 | §3.21 확정(DEC-111 '전부 추천대로' + 시간 A·B·C): 서버 0045(결정·집중 기록, 내려놓기 = 사본 남기고 지움·되살리기), 함수 secretary(사실 + AI 첫 동작·조각), 앱 서랍·집중 타이머(넘으면 이어서 재기)·오늘 탭 비서 줄·모든 할 일 내려놓음 | Claude Code |
