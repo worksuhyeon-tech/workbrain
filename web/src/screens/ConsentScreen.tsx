@@ -18,13 +18,14 @@ const CHECK = (
 )
 
 const CAN: [string, string][] = [
-  ['할 일 넣기', '기한·프로젝트·담당·우선순위·하위 할 일까지. 검토함을 거치지 않고 바로 들어가요'],
+  ['할 일 넣기', '기한·프로젝트·담당·우선순위·하위 할 일까지. 곳을 짐작할 때는 바로 넣지 않고 검토함에 제안해요'],
+  ['검토함에 고치기 제안', '있는 할 일의 곳·제목·기한·담당·중요도. 앱에서 승인해야 바뀌어요'],
   ['오늘 할 일·할 일 찾기', '제목·곳·기한·담당자 이름을 읽어요'],
   ['프로젝트·반복실행 목록', '넣을 곳을 고를 때'],
 ]
 
 /**
- * Claude 연결 허락 화면(FR-21, DEC-116·DEC-120, Design §4.8.3, 목업 workbrain-oauth-consent.html).
+ * Claude 연결 허락 화면(FR-21, DEC-116·DEC-120·DEC-121, Design §4.8.3, 목업 workbrain-oauth-consent.html).
  * Supabase가 /oauth/consent?authorization_id=… 로 보낸다. 로그인 전이면 로그인부터(돌아올 주소를 적어 둠)
  */
 export function ConsentScreen({ signedIn }: { signedIn: boolean }) {
@@ -166,7 +167,7 @@ function Ask({ details, busy, error, onDecide }: { details: OAuthAuthorizationDe
           </li>
         ))}
       </ul>
-      <p className="mb-4 text-[13px] leading-relaxed text-muted">할 일 고치기·지우기, 회의록·녹음·전사는 열지 않아요.</p>
+      <p className="mb-4 text-[13px] leading-relaxed text-muted">할 일을 직접 고치거나 끝내거나 지우지 않아요. 회의록·녹음·전사는 열지 않아요.</p>
 
       <p className="rounded-lg border border-border bg-surface p-3 text-[13px] leading-relaxed text-muted">
         {name}가 읽거나 넣은 내용은 <b className="text-body">Anthropic(Claude)으로 가서 대화에 남아요</b>. 연결은 설정 › Claude 연결에서 언제든 끊을 수 있어요.

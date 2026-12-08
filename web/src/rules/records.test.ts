@@ -178,6 +178,18 @@ describe('기록 상세', () => {
     expect(changeLines(null, { due_date: '2026-10-23' })).toEqual([{ label: '기한', from: null, to: '10/23(금)' }])
   })
 
+  it('Claude 고치기 제안: 곳·중요도도 전후로, 같은 칸은 빼기(DEC-121)', () => {
+    const before = { title: '개인정보 검토 요청', owner_kind: 'me', assignee: null, due_date: '2026-12-10', due_time: null, due_ambiguous: false, due_text: null, priority: 2, project_id: null, area_id: null }
+    const after = { ...before, project_id: 'p1', due_date: '2026-12-15', priority: 1 }
+    const name = (o: Record<string, unknown>) => (o.project_id === 'p1' ? 'AI 상담 도입' : '정리 안 됨')
+    expect(changeLines(before, after, name)).toEqual([
+      { label: '곳', from: '정리 안 됨', to: 'AI 상담 도입' },
+      { label: '기한', from: '12/10(목)', to: '12/15(화)' },
+      { label: '중요도', from: '보통', to: '높음' },
+    ])
+    expect(changeLines(before, { ...before }, name)).toEqual([])
+  })
+
   it('후보 기한(앱 dueLabel): 시각·날짜·모호·없음', () => {
     expect(candidateDueLabel({ due_time: '2026-10-23T06:00:00Z' })).toBe('10/23(금) 15:00')
     expect(candidateDueLabel({ due_date: '2026-10-23' })).toBe('10/23(금)')

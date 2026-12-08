@@ -20,17 +20,20 @@ import { cn } from '../lib/cn'
 import { seoulToday, type LocalDate } from '../rules/dates'
 import type { Place } from '../rules/place'
 import { followNamesOf, mdOf, recipientsOf, snoozeActive, snoozeLabel, suggestionNote, withPlace } from '../rules/records'
-import { evidenceUntil, groupByRecord, lastAllowed, retentionNote, snoozeText, stateDecisionText, stateDoneLabel } from '../rules/review'
+import { approvedText, evidenceUntil, groupByRecord, lastAllowed, PER_ROW, PER_ROW_LABEL, retentionNote, snoozeText, stateDecisionText, stateDoneLabel } from '../rules/review'
 import { UNSORTED } from '../rules/tasks'
 
 type Tab = 'today' | 'snoozed' | 'done'
 type Json = Record<string, unknown>
 const NET_FAILED = '인터넷 연결을 확인해 주세요'
+/** 출처 'Claude' 칩(DEC-121) — 글자만, 로고 없음(목업 workbrain-review-claude-android.html) */
+const CLAUDE_CHIP = 'rounded-full border border-border-strong bg-card px-2.5 py-[3px] text-xs font-bold whitespace-nowrap text-ink'
 
 /**
  * 검토함(FR-28, DEC-63, 웹 목업 review-inbox.html 머리·탭, 앱 ReviewScreen 동작): 모든 기록에서 나온 승인 대기 후보를 기록별로 모아 한 번에 고른다.
  * 오늘(처음에 모두 체크) · 미룬 항목(미룬 날 0시에 오늘로) · 처리됨(최근 100). 승인은 기록 상세와 같은 함수로 하되 위치를 inbox로 남긴다(DEC-23).
- * 프로젝트 현재 상태 제안(FR-09)은 할 일 후보와 따로 위에 두고 하나씩 [반영]·[아니요]
+ * 프로젝트 현재 상태 제안(FR-09)은 할 일 후보와 따로 위에 두고 하나씩 [반영]·[아니요].
+ * Claude 제안(DEC-121)은 출처 제목별 'Claude' 묶음으로, 새 할 일은 직접 고르지 않으면 Claude가 제안한 곳에 추가한다
  */
 export function ReviewScreen() {
   const [inbox, setInbox] = useState<Inbox | null>(null)
@@ -87,10 +90,19 @@ export function ReviewScreen() {
   }
   const selected = tabRows.filter(isMarked)
   const names = new Map((inbox?.projects ?? []).map((p) => [p.id, p]))
-  // 직접 고르지 않았으면, 고른 새 할 일 후보가 모두 같은 프로젝트 하나에 연결된 기록에서 왔을 때만 그 프로젝트(DEC-69). 섞이면 정리 안 됨
-  const common = [...new Set(selected.filter((r) => !r.target_id).map((r) => (r.recordId ? inbox?.recordProjects.get(r.recordId) : undefined)?.length === 1 ? inbox!.recordProjects.get(r.recordId!)![0] : null))]
-  const autoPlace = common.length === 1 && common[0] ? (places.find((p) => p.type === 'PROJECT' && p.id === common[0]) ?? null) : null
-  const addPlace = picked ? picked.place : autoPlace
+  // 곳 칸(project_id·area_id) → 지금 곳 목록의 곳. 보관돼 목록에 없으면 null
+  const placeOfJson = (o: Json): Place | null =>
+    places.find((p) => (p.type === 'PROJECT' ? p.id === o.project_id : p.id === o.area_id)) ?? null
+  const placeNameOf = (o: Json): string => (o.project_id || o.area_id ? (placeOfJson(o)?.name ?? '보관된 곳') : UNSORTED)
+  // 직접 고르지 않았으면 녹음 후보는, 고른 녹음 후보가 모두 같은 프로젝트 하나에 연결된 기록에서 왔을 때만 그 프로젝트(DEC-69). 섞이면 정리 안 됨
+  const selectedNew = selected.filter((r) => !r.target_id)
+  const common = [...new Set(selectedNew.filter((r) => r.origin !== 'claude').map((r) => (r.recordId ? inbox?.recordProjects.get(r.recordId) : undefined)?.length === 1 ? inbox!.recordProjects.get(r.recordId!)![0] : null))]
+  const recordPlace = common.length === 1 && common[0] ? (places.find((p) => p.type === 'PROJECT' && p.id === common[0]) ?? null) : null
+  // 새 할 일이 들어갈 곳: 직접 고른 곳 > Claude가 제안한 곳(보관됐으면 정리 안 됨) > 녹음 후보 규칙(DEC-121)
+  const targetOf = (r: InboxRow): Place | null => (picked ? picked.place : r.origin === 'claude' ? placeOfJson(r.after_json) : recordPlace)
+  const targetKeys = [...new Set(selectedNew.map((r) => placeKeyOf(targetOf(r))))]
+  const hasClaudeNew = tabRows.some((r) => r.origin === 'claude' && !r.target_id)
+  const addPlaceKey = picked ? placeKeyOf(picked.place) : targetKeys.length > 1 ? PER_ROW : (targetKeys[0] ?? placeKeyOf(recordPlace))
   const followNames = followNamesOf([], rows.map((r) => r.after_json.assignee), inbox?.myNames ?? [])
   const current = (r: InboxRow): Json => ({ ...r.after_json, ...edits[r.id] })
   const edit = (r: InboxRow, f: Json) => {
@@ -116,12 +128,13 @@ export function ReviewScreen() {
     await reload()
     setBusy(false)
   }
-  const approve = async (list: InboxRow[], target: Place | null) => {
+  const approve = async (list: InboxRow[]) => {
     setBusy(true)
     let results: string[] | null = []
+    const news = list.filter((r) => !r.target_id)
     try {
-      // 추가할 곳은 새 할 일 후보에만 붙인다. 변경 제안은 이미 있는 할 일을 고치는 것이라 그 자리를 바꾸지 않는다
-      for (const r of list) results.push(await approveProposal(r, 'inbox', r.target_id ? edits[r.id] : withPlace(edits[r.id], target)))
+      // 추가할 곳은 새 할 일 후보에만 붙인다. 변경 제안은 이미 있는 할 일을 고치는 것이라 그 자리를 바꾸지 않는다(곳 옮기기 제안은 제안 안에 있음)
+      for (const r of list) results.push(await approveProposal(r, 'inbox', r.target_id ? edits[r.id] : withPlace(edits[r.id], targetOf(r))))
     } catch (e) {
       console.error('approve failed', e)
       results = null
@@ -130,9 +143,7 @@ export function ReviewScreen() {
       results === null
         ? `추가하지 못했어요. ${NET_FAILED}`
         : results.every((x) => x === 'approved' || x === 'already-approved')
-          ? list.every((r) => !r.target_id)
-            ? `할 일 ${list.length}개를 ‘${target?.name ?? UNSORTED}’에 추가했어요`
-            : `후보 ${list.length}개를 반영했어요`
+          ? approvedText(news.length, list.length - news.length, [...new Set(news.map((r) => targetOf(r)?.name ?? UNSORTED))])
           : `일부는 추가하지 못했어요(${results.filter((x) => x !== 'approved').join(', ')})`,
     )
     // 다음에 고르는 후보는 다시 연결된 프로젝트로 처음 값을 잡는다
@@ -178,7 +189,7 @@ export function ReviewScreen() {
     if (suggestFor && inbox && suggestionsOf(suggestFor.recordId).length === 0) setSuggestFor(null)
   }, [suggestFor, inbox])
 
-  const groups = groupByRecord(tabRows, (r) => ({ id: r.recordId, title: r.recordTitle }))
+  const groups = groupByRecord(tabRows, (r) => ({ id: r.recordId, title: r.recordTitle, claude: r.origin === 'claude' }))
   const states = inbox?.states ?? []
 
   const row = (r: InboxRow) => {
@@ -192,6 +203,7 @@ export function ReviewScreen() {
           after={current(r)}
           rationale={r.rationale}
           status={r.status}
+          suggestedPlace={r.origin === 'claude' ? placeNameOf(r.after_json) : undefined}
           editing={{
             checked: isMarked(r),
             onChecked: (v) => setMarks([r], v),
@@ -211,7 +223,11 @@ export function ReviewScreen() {
         <input type="checkbox" checked={isMarked(r)} onChange={(e) => setMarks([r], e.target.checked)} aria-label="고르기" className="mt-[15px] size-[18px] flex-none accent-primary" />
         {/* 줄 안쪽 밑줄은 빼고 바깥 줄 하나로 나눈다(보관 기한 안내가 줄 아래에 붙게) */}
         <div className="min-w-0 flex-1 [&>div:first-child]:border-b-0 [&>div:first-child]:pl-2">
-          {r.target_id ? <ChangeRow p={r} /> : <CandidateRow after={current(r)} rationale={r.rationale} status={r.status} badges={badges} />}
+          {r.target_id ? (
+            <ChangeRow p={r} placeName={placeNameOf} />
+          ) : (
+            <CandidateRow after={current(r)} rationale={r.rationale} status={r.status} badges={badges} suggestedPlace={r.origin === 'claude' ? placeNameOf(r.after_json) : undefined} />
+          )}
           {note && <p className="-mt-1.5 pb-3 pl-2 text-xs text-muted">{note}</p>}
         </div>
       </div>
@@ -290,9 +306,10 @@ export function ReviewScreen() {
           const sugg = g.id ? suggestionsOf(g.id) : []
           const at = mdOf(g.rows[0]?.recordAt ?? null)
           return (
-            <section key={g.id ?? 'none'} aria-label={g.title} className={cn(CARD, 'mb-4 overflow-hidden')}>
+            <section key={g.claude ? `claude:${g.title}` : (g.id ?? 'none')} aria-label={g.title} className={cn(CARD, 'mb-4 overflow-hidden')}>
               <div className="flex flex-wrap items-center gap-2 border-b border-border bg-surface/60 px-4 py-2.5">
                 <TriCheckbox state={marked === 0 ? 'none' : marked === g.rows.length ? 'all' : 'some'} onToggle={() => setMarks(g.rows, marked !== g.rows.length)} label={`${g.title} 후보 모두 고르기`} />
+                {g.claude && <span className={CLAUDE_CHIP}>Claude</span>}
                 <span className="text-[15px] font-bold text-ink">{g.title}</span>
                 <span className="text-xs font-semibold text-muted">
                   {[at, `${g.rows.length}건`].filter(Boolean).join(' · ')}
@@ -337,7 +354,12 @@ export function ReviewScreen() {
               ) : (
                 <div key={r.id} className={cn(CARD, 'overflow-hidden')}>
                   <div className="flex items-center gap-2 border-b border-border bg-surface/60 px-4 py-2 text-xs text-muted">
-                    {r.recordId ? (
+                    {r.origin === 'claude' ? (
+                      <>
+                        <span className={CLAUDE_CHIP}>Claude</span>
+                        <span className="font-semibold">{r.recordTitle}</span>
+                      </>
+                    ) : r.recordId ? (
                       <Link to={`/records/${r.recordId}`} className="font-semibold">
                         {r.recordTitle} · 회의록 보기
                       </Link>
@@ -347,7 +369,11 @@ export function ReviewScreen() {
                     <div className="flex-1" />
                     {mdOf(processedAt) && <span>{mdOf(processedAt)} 처리</span>}
                   </div>
-                  {r.target_id ? <ChangeRow p={r} /> : <CandidateRow after={r.after_json} rationale={r.rationale} status={r.status} />}
+                  {r.target_id ? (
+                    <ChangeRow p={r} placeName={placeNameOf} />
+                  ) : (
+                    <CandidateRow after={r.after_json} rationale={r.rationale} status={r.status} suggestedPlace={r.origin === 'claude' ? placeNameOf(r.after_json) : undefined} />
+                  )}
                 </div>
               ),
             )}
@@ -364,9 +390,11 @@ export function ReviewScreen() {
               <label className="flex items-center gap-2 text-[13px] font-semibold text-muted">
                 추가할 곳
                 <PlaceSelect
-                  value={placeKeyOf(addPlace)}
+                  value={addPlaceKey}
                   places={places}
-                  onChange={(k) => setPicked({ place: placeOfKey(places, k) })}
+                  // '제안한 곳대로'를 고르면 직접 고른 곳을 지우고 줄마다로 돌아간다
+                  onChange={(k) => setPicked(k === PER_ROW ? null : { place: placeOfKey(places, k) })}
+                  first={hasClaudeNew || addPlaceKey === PER_ROW ? { value: PER_ROW, label: PER_ROW_LABEL } : undefined}
                   label="추가할 곳"
                   className="h-[38px] w-[220px] rounded-md border border-border-strong bg-card px-2 text-sm font-semibold text-ink"
                 />
@@ -384,7 +412,7 @@ export function ReviewScreen() {
                 지금 검토 ({selected.length})
               </button>
             ) : (
-              <button type="button" disabled={busy || selected.length === 0} onClick={() => void approve(selected, addPlace)} className={PRIMARY_BUTTON}>
+              <button type="button" disabled={busy || selected.length === 0} onClick={() => void approve(selected)} className={PRIMARY_BUTTON}>
                 {busy ? '처리하는 중…' : `선택한 할 일 추가 (${selected.length})`}
               </button>
             )}

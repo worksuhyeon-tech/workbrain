@@ -29,6 +29,7 @@ export interface CandidateEditing {
 
 /**
  * 기록 상세의 할 일 후보 한 줄(목업 S05 할 일 후보 표, 앱 CandidateRow): 체크 · 제목(그 자리에서 고침) · 담당 ▾ · 기한 · 근거 한 줄.
+ * suggestedPlace: Claude가 짐작한 곳(DEC-121) — 점선 칩 '{곳} · 제안'(누르지 않음, 곳은 아래 '추가할 곳'으로 바꿈).
  * editing이 없거나 이미 처리된 후보(추가됨·버림)면 글자와 칩만 보인다.
  * 고친 값은 승인 전까지 화면에만 있고, 승인 때 AI 값 위에 덮는다(approve_proposal p_edits, FR-10)
  */
@@ -38,12 +39,14 @@ export function CandidateRow({
   status,
   badges = [],
   editing,
+  suggestedPlace,
 }: {
   after: Record<string, unknown>
   rationale: string
   status: string
   badges?: { text: string; tone: Tone }[]
   editing?: CandidateEditing
+  suggestedPlace?: string
 }) {
   const title = typeof after.title === 'string' ? after.title : ''
   const due = candidateDueLabel(after)
@@ -55,6 +58,11 @@ export function CandidateRow({
   const edit = status === 'pending' ? editing : undefined
   const extras = (
     <>
+      {suggestedPlace && (
+        <span className={cn(CHIP, 'inline-flex items-center gap-1 border border-dashed border-border-strong font-semibold text-body')}>
+          <Icons.folder /> {suggestedPlace} · 제안
+        </span>
+      )}
       {after.owner_basis === 'speaker' && <span className={cn(CHIP, TONE_CHIP.mute)}>말한 사람 기준</span>}
       {recipients.length > 0 &&
         (edit ? (

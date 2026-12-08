@@ -166,6 +166,9 @@ export function SearchScreen() {
           <input
             value={text}
             autoFocus
+            // Ctrl+Shift+F가 이 칸으로 온다(AppShell)
+            data-search-page
+            aria-keyshortcuts="Control+Shift+F"
             maxLength={SEARCH_MAX + 20}
             onChange={(e) => {
               setText(e.target.value)

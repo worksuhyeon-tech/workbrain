@@ -17,6 +17,8 @@ const TOOL_LABEL: Record<string, string> = {
   add_task: '할 일 넣기',
   today_tasks: '오늘 할 일',
   find_tasks: '할 일 찾기',
+  suggest_task: '검토함 제안',
+  suggest_change: '검토함 제안',
 }
 
 const ampm = (hm: string) => {

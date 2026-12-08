@@ -1,7 +1,7 @@
-// Claude MCP 커넥터 규칙(FR-21, DEC-116·DEC-120, Design §4.8). 함수 `mcp`가 쓰고, 서버를 부르지 않는 것만 여기 둔다(시험하려고).
+// Claude MCP 커넥터 규칙(FR-21, DEC-116·DEC-120·DEC-121, Design §4.8). 함수 `mcp`가 쓰고, 서버를 부르지 않는 것만 여기 둔다(시험하려고).
 // 칸·묶음 규칙은 웹 rules/tasks.ts·quickParse.ts와 같게 맞춘다(빠른 입력·오늘 탭과 같은 결과).
 
-export const TOOL_NAMES = ["list_places", "add_task", "today_tasks", "find_tasks"] as const;
+export const TOOL_NAMES = ["list_places", "add_task", "today_tasks", "find_tasks", "suggest_task", "suggest_change"] as const;
 export type ToolName = typeof TOOL_NAMES[number];
 
 export const MAX_TITLE = 200;
@@ -256,7 +256,7 @@ export function groupToday(rows: TaskRow[], today: string): TodayGroups {
 
 const placeName = (t: TaskRow) => t.project?.name ?? t.area?.name ?? null;
 
-/** '- 상위 › 제목 · 기한 · 곳 · 팔로업 ○○ · 완료' */
+/** '- 상위 › 제목 · 기한 · 곳 · 팔로업 ○○ · 완료 [id:…]' — 끝 번호는 suggest_change에 쓴다(사용자에게 보여 주지 않게 도구 설명에 적음, DEC-121) */
 export function taskLine(t: TaskRow, today: string, opts: { place?: boolean } = {}): string {
   const head = t.parent?.title ? `${t.parent.title} › ${t.title}` : t.title;
   const bits = [head];
@@ -267,7 +267,7 @@ export function taskLine(t: TaskRow, today: string, opts: { place?: boolean } = 
   if (t.priority === 1) bits.push("높음");
   if (isDone(t)) bits.push("완료");
   else if (t.held_at) bits.push("회의 때 다시(보류)");
-  return `- ${bits.join(" · ")}`;
+  return `- ${bits.join(" · ")} [id:${t.id}]`;
 }
 
 export function todayText(g: TodayGroups, today: string): string {
@@ -303,6 +303,125 @@ export function byDue(a: TaskRow, b: TaskRow): number {
   return 0;
 }
 
+// ── 검토함 제안(DEC-121, Design §4.8.7): 함수가 칸을 검사하고, 서버 wb_mcp_suggest가 한 번 더 검사해 넣는다 ──
+
+export const MAX_REASON = 200;
+export const MAX_SOURCE = 100;
+/** person에 이 말을 주면 '내 할 일'로 바꾸자는 뜻 */
+export const ME = "나";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** 근거 한 줄·출처 제목. 출처가 비면 서버가 'Claude 대화'로 넣는다 */
+export function checkReason(reason: string | undefined, source: string | undefined): { ok: true; reason: string; source: string | null } | { ok: false; message: string } {
+  const r = reason?.trim() ?? "";
+  if (!r) return { ok: false, message: "reason(근거 한 줄)을 주세요 — 원문 위치·문장(예: 32:10 '시나리오 초안은 금요일까지')." };
+  if (r.length > MAX_REASON) return { ok: false, message: `근거 한 줄은 ${MAX_REASON}자까지예요(지금 ${r.length}자).` };
+  const s = source?.trim() || null;
+  if (s && s.length > MAX_SOURCE) return { ok: false, message: `출처 제목은 ${MAX_SOURCE}자까지예요(지금 ${s.length}자).` };
+  return { ok: true, reason: r, source: s };
+}
+
+export interface SuggestChangeInput {
+  task_id: string;
+  title?: string;
+  due_date?: string;
+  due_time?: string;
+  due_text?: string;
+  person?: string;
+  priority?: number;
+  place?: string;
+}
+
+/** 고치기 제안에서 바꿀 칸만 모은다(곳은 부르는 쪽이 찾아서 더함). 기한·담당은 묶음으로 바뀐다 */
+export function checkSuggestChange(input: SuggestChangeInput): { ok: true; after: Record<string, unknown> } | { ok: false; message: string } {
+  if (!UUID.test(input.task_id?.trim() ?? "")) return { ok: false, message: "task_id는 find_tasks·today_tasks 줄 끝 [id:…] 번호예요." };
+  const after: Record<string, unknown> = {};
+  if (input.title !== undefined) {
+    const title = input.title.trim();
+    if (!title) return { ok: false, message: "바꿀 제목이 비었어요." };
+    if (title.length > MAX_TITLE) return { ok: false, message: `할 일 제목은 ${MAX_TITLE}자까지예요(지금 ${title.length}자).` };
+    after.title = title;
+  }
+  const dueGiven = [input.due_date, input.due_time, input.due_text].some((v) => v?.trim());
+  if (dueGiven) {
+    // 기한 칸 규칙은 add_task와 같다(제목은 검사만 통과시키려고 임시로)
+    const c = checkAddTask({ title: "기한", due_date: input.due_date, due_time: input.due_time, due_text: input.due_text });
+    if (!c.ok) return c;
+    after.due_date = c.fields.due_date ?? null;
+    after.due_time = c.fields.due_time ?? null;
+    after.due_text = c.fields.due_text ?? null;
+    after.due_ambiguous = Boolean(c.fields.due_ambiguous);
+  }
+  const person = input.person?.trim();
+  if (person) {
+    if (person.length > MAX_TITLE) return { ok: false, message: "담당자 이름이 너무 길어요." };
+    if (person === ME) after.owner_kind = "me";
+    else Object.assign(after, { owner_kind: "other", assignee: person });
+  }
+  if (input.priority !== undefined) {
+    if (![1, 2, 3].includes(input.priority)) return { ok: false, message: "우선순위는 1(높음)·2(보통)·3(낮음) 중 하나예요." };
+    after.priority = input.priority;
+  }
+  if (Object.keys(after).length === 0 && !input.place?.trim()) {
+    return { ok: false, message: "바꿀 칸(title·due_date·due_text·person·priority·place)을 하나 이상 주세요." };
+  }
+  return { ok: true, after };
+}
+
+/** 서버가 거절한 결과 코드 → Claude에게 돌려줄 글. 제안은 넣지 않았다는 것을 꼭 밝힌다 */
+const SUGGEST_REFUSED: Record<string, string> = {
+  "duplicate": "같은 제목의 제안이 이미 검토함에서 기다리고 있어요. 새로 넣지 않았어요.",
+  "pending-exists": "이 할 일에는 검토함에서 기다리는 제안이 이미 있어요. 앱에서 그 제안을 먼저 처리해 달라고 안내해 주세요. 새 제안은 넣지 않았어요.",
+  "no-change": "바뀌는 게 없어요(지금 값과 같아요). 제안은 넣지 않았어요.",
+  "task-done": "끝낸 할 일은 고치기 제안을 할 수 없어요. 제안은 넣지 않았어요.",
+  "not-found": "그 할 일이나 곳을 찾지 못했어요. find_tasks로 번호를, list_places로 곳을 다시 확인해 주세요. 제안은 넣지 않았어요.",
+  "subtask-place": "하위 할 일은 곳을 따로 옮길 수 없어요(상위 할 일을 따라가요). 상위 할 일의 곳을 바꾸자고 제안해 주세요. 제안은 넣지 않았어요.",
+  "place-archived": "보관된 프로젝트·반복실행이라 제안하지 못했어요.",
+  "too-many": "검토함에 기다리는 Claude 제안이 50개라 더 넣지 않았어요. 앱 검토함에서 먼저 처리해 달라고 안내해 주세요.",
+};
+
+export function refusedText(result: string): { code: string; text: string } {
+  return { code: result.replace(/-/g, "_"), text: SUGGEST_REFUSED[result] ?? "WorkBrain 서버에서 처리하지 못했어요. 잠시 뒤 다시 해 주세요." };
+}
+
+export function suggestedTaskText(fields: Record<string, unknown>, place: Place, today: string): string {
+  const bits = ["검토함에 넣었어요", `'${fields.title}'`, `곳 제안 ${place.name}`];
+  const due = dueText({
+    due_date: (fields.due_date as string) ?? null,
+    due_time: (fields.due_time as string) ?? null,
+    due_ambiguous: Boolean(fields.due_ambiguous),
+    due_text: (fields.due_text as string) ?? null,
+  }, today);
+  if (due) bits.push(due);
+  if (fields.owner_kind === "other") bits.push(`팔로업 ${fields.assignee}`);
+  return `${bits.join(" · ")} — 앱 검토함에서 승인하면 할 일이 돼요.`;
+}
+
+/** 제안 전·후(서버가 남긴 칸 묶음 전체)에서 바뀐 것만 '곳 A → B' 꼴로. 검토함 변경 줄과 같은 순서 */
+export function changeLines(before: Record<string, unknown>, after: Record<string, unknown>, placeNames: { before: string; after: string }, today: string): string[] {
+  const out: string[] = [];
+  const same = (k: string) => (before[k] ?? null) === (after[k] ?? null);
+  if (!same("project_id") || !same("area_id")) out.push(`곳 ${placeNames.before} → ${placeNames.after}`);
+  if (!same("title")) out.push(`제목 '${before.title}' → '${after.title}'`);
+  const due = (x: Record<string, unknown>) =>
+    dueText({
+      due_date: (x.due_date as string) ?? null,
+      due_time: (x.due_time as string) ?? null,
+      due_ambiguous: Boolean(x.due_ambiguous),
+      due_text: (x.due_text as string) ?? null,
+    }, today) ?? "없음";
+  if (due(before) !== due(after)) out.push(`기한 ${due(before)} → ${due(after)}`);
+  const owner = (x: Record<string, unknown>) => (x.owner_kind === "other" ? `팔로업 ${x.assignee ?? ""}`.trim() : x.owner_kind === "me" ? ME : "미정");
+  if (owner(before) !== owner(after)) out.push(`담당 ${owner(before)} → ${owner(after)}`);
+  const prio = (x: Record<string, unknown>) => ({ 1: "높음", 2: "보통", 3: "낮음" } as Record<number, string>)[Number(x.priority ?? 2)] ?? "보통";
+  if (prio(before) !== prio(after)) out.push(`중요도 ${prio(before)} → ${prio(after)}`);
+  return out;
+}
+
+export function suggestedChangeText(title: string, lines: string[]): string {
+  return `검토함에 고치기 제안을 넣었어요 · '${title}' — ${lines.join(" · ")}. 앱에서 승인해야 바뀌어요.`;
+}
+
 // ── 넣은 뒤 글 ──
 
 export function addedText(input: { fields: Record<string, unknown>; place: Place | null; subtasksAdded: number; subtasksFailed: number }, today: string): string {
@@ -328,7 +447,9 @@ export function addedText(input: { fields: Record<string, unknown>; place: Place
 /** 서버 오류 → Claude에게 돌려줄 사용자 문구와 기록용 코드(제목·내용은 담지 않음) */
 export function serverErrorOf(message: string): { code: string; text: string } {
   if (message.includes("WB409")) return { code: "archived_place", text: "보관된 프로젝트·반복실행이라 넣지 못했어요." };
-  if (message.includes("row-level security") || message.includes("permission denied")) return { code: "forbidden", text: "권한이 없어 처리하지 못했어요." };
+  // 함수가 먼저 칸을 검사하므로 드물다(서버 검사와 어긋날 때만)
+  if (message.includes("WB400")) return { code: "invalid_input", text: "값 형식이 맞지 않아 처리하지 못했어요." };
+  if (message.includes("WB403") || message.includes("row-level security") || message.includes("permission denied")) return { code: "forbidden", text: "권한이 없어 처리하지 못했어요." };
   return { code: "server_error", text: "WorkBrain 서버에서 처리하지 못했어요. 잠시 뒤 다시 해 주세요." };
 }
 

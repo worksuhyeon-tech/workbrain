@@ -121,7 +121,7 @@ export function ClaudeSection({ onToast }: { onToast: (text: string) => void }) 
       )}
 
       <ul className="list-disc border-t border-border pt-4 pl-5 text-[13px] leading-relaxed text-muted">
-        <li>Claude가 넣은 할 일은 검토함을 거치지 않고 바로 들어가요. 곳을 말하지 않으면 '정리 안 됨'에 넣어요.</li>
+        <li>Claude가 넣은 할 일은 바로 들어가요(곳을 말하지 않으면 '정리 안 됨'). 곳을 짐작한 할 일과 고치기는 검토함에 제안으로 와서, 승인해야 반영돼요.</li>
         <li>Claude가 읽거나 넣은 내용(할 일 제목·곳·기한·담당자 이름)은 Anthropic(Claude)으로 가서 대화에 남아요. 회의록·녹음·전사는 열지 않아요.</li>
         <li>[연결 끊기]를 누르면 바로 막혀요. Claude에서 커넥터를 지워도 이 연결은 남으니 여기서도 끊어 주세요.</li>
       </ul>

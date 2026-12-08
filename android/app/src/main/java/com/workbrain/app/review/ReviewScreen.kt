@@ -1,6 +1,7 @@
 package com.workbrain.app.review
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,6 +58,7 @@ import com.workbrain.app.tasks.UNSORTED
 import com.workbrain.app.ui.Banner
 import com.workbrain.app.ui.EmptyState
 import com.workbrain.app.ui.PageHeader
+import com.workbrain.app.ui.PillShape
 import com.workbrain.app.ui.PrimaryButton
 import com.workbrain.app.ui.SecondaryButton
 import com.workbrain.app.ui.SegmentPills
@@ -79,7 +81,8 @@ private const val TAB_DONE = "done"
  * 승인은 기록 상세와 같은 함수로 하되 위치를 inbox로 남긴다(DEC-23).
  * 오늘 못 볼 후보는 미뤄 두면 고른 날 0시에 '오늘'로 다시 나온다(FR-28). 미뤄도 할 일·근거 보관 기한은 그대로다(DEC-15).
  * detailPane이 있으면(펼친 화면) 왼쪽 목록 / 오른쪽 기록 상세 두 칸. refreshKey가 바뀌면 다시 읽고, 추가·버리기 뒤에는 onChanged로 알린다.
- * onCountChanged: 아래 메뉴 배지 숫자. 오늘 검토할 것만 센다(DEC-63)
+ * onCountChanged: 아래 메뉴 배지 숫자. 오늘 검토할 것만 센다(DEC-63).
+ * Claude 제안(DEC-121)은 출처 제목별 'Claude' 묶음으로, 새 할 일은 직접 고르지 않으면 Claude가 제안한 곳에 추가한다
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -158,11 +161,23 @@ fun ReviewScreen(
 
     val todaySelected = todayRows.filter { checked[it.id] == true }
     val snoozedSelected = snoozedRows.filter { snoozeChecked[it.id] == true }
-    // 직접 고르지 않았으면, 고른 후보가 모두 같은 프로젝트 하나에 연결된 기록에서 왔을 때만 그 프로젝트(DEC-69). 섞이면 정리 안 됨
-    val addPlace = if (placeTouched) pickedPlace else projectPlace(
-        todaySelected.map { row -> row.recordId?.let { recordProjects[it] }?.singleOrNull() }.distinct().singleOrNull(),
+    val selectedNew = todaySelected.filter { it.targetId == null }
+    // 직접 고르지 않았으면 녹음 후보는, 고른 녹음 후보가 모두 같은 프로젝트 하나에 연결된 기록에서 왔을 때만 그 프로젝트(DEC-69). 섞이면 정리 안 됨
+    val recordPlace = projectPlace(
+        selectedNew.filterNot { it.isClaude }.map { row -> row.recordId?.let { recordProjects[it] }?.singleOrNull() }.distinct().singleOrNull(),
         places,
     )
+    // 새 할 일이 들어갈 곳: 직접 고른 곳 > Claude가 제안한 곳(보관됐으면 정리 안 됨) > 녹음 후보 규칙(DEC-121)
+    fun targetOf(row: InboxRow): Place? = when {
+        placeTouched -> pickedPlace
+        row.isClaude -> placeOf(row.after, places)
+        else -> recordPlace
+    }
+    val selectedTargets = selectedNew.map { targetOf(it) }.distinct()
+    // 고른 새 할 일들의 곳이 섞이면 값 이름이 '제안한 곳대로'
+    val perRow = !placeTouched && selectedTargets.size > 1
+    val addPlace = if (placeTouched) pickedPlace else selectedTargets.singleOrNull() ?: recordPlace
+    val hasClaudeNew = todayRows.any { it.isClaude && it.targetId == null }
 
     // 버리기·추가·미루기 모두 체크한 후보에만 적용한다(사용자 요청 10/26: '체크 안 한 것을 버리는' 방식은 알아보기 어려움)
     fun discard(rows: List<InboxRow>) {
@@ -173,19 +188,22 @@ fun ReviewScreen(
             load(); busy = false; onChanged()
         }
     }
-    fun approve(rows: List<InboxRow>, target: Place?) {
+    fun approve(rows: List<InboxRow>) {
         busy = true
+        // 들어갈 곳은 누른 때의 값으로 정해 둔다(승인하는 동안 화면 값이 바뀌어도 그대로)
+        val news = rows.filter { it.targetId == null }
+        val targets = news.associate { it.id to targetOf(it) }
         scope.launch {
             // 다른 기기에서 먼저 승인했으면 already-approved로 돌아와 중복 없이 넘어간다(TC-08).
-            // 추가할 곳은 새 할 일 후보에만 붙인다. 변경 제안은 이미 있는 할 일을 고치는 것이라 그 할 일 자리를 바꾸지 않는다
+            // 추가할 곳은 새 할 일 후보에만 붙인다. 변경 제안은 이미 있는 할 일을 고치는 것이라 그 할 일 자리를 바꾸지 않는다(곳 옮기기 제안은 제안 안에 있음)
             val results = runCatching {
-                rows.map { Server.approve(it.proposal(), "inbox", if (it.targetId == null) withPlace(edits[it.id], target) else edits[it.id]) }
+                rows.map { Server.approve(it.proposal(), "inbox", if (it.targetId == null) withPlace(edits[it.id], targets[it.id]) else edits[it.id]) }
             }.getOrNull()
             message = when {
                 results == null -> "추가하지 못했어요. 인터넷 연결을 확인해 주세요" to Tone.Crit
                 // 오늘 탭은 오늘 마감·지연만 보여서(DEC-67) 들어간 곳을 알려 준다
                 results.all { it == "approved" || it == "already-approved" } ->
-                    (if (rows.all { it.targetId == null }) "할 일 ${rows.size}개를 ‘${target?.name ?: UNSORTED}’에 추가했어요" else "후보 ${rows.size}개를 반영했어요") to Tone.Good
+                    approvedText(news.size, rows.size - news.size, targets.values.map { it?.name ?: UNSORTED }.distinct()) to Tone.Good
                 else -> "일부는 추가하지 못했어요(${results.filterNot { it == "approved" }.joinToString()})" to Tone.Warn
             }
             // 다음에 고르는 후보는 다시 연결된 프로젝트로 처음 값을 잡는다
@@ -245,19 +263,21 @@ fun ReviewScreen(
 
     // 기록별 묶음 + 후보 카드. 오늘·미룬 항목이 같이 쓰고, 체크 상태만 따로 둔다.
     // 기록이 하나뿐이면 위 '전체 선택'이 곧 그 기록의 선택이라, 묶음 줄은 체크 없이 기록 이름만 낮게 보인다(11/03 여백 요청)
-    fun LazyListScope.candidateGroups(groups: Map<Pair<String?, String>, List<InboxRow>>, marks: SnapshotStateMap<String, Boolean>, snoozedTab: Boolean) {
-        groups.entries.forEachIndexed { index, (record, group) ->
-            if (groups.size == 1) item(key = "h-$tab-${record.first}") {
-                Text(
-                    "${record.second} · ${group.size}",
-                    fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp, color = Wb.colors.muted,
-                    modifier = Modifier.padding(start = 4.dp, top = 2.dp),
-                )
+    fun LazyListScope.candidateGroups(groups: Map<String, List<InboxRow>>, marks: SnapshotStateMap<String, Boolean>, snoozedTab: Boolean) {
+        groups.entries.forEachIndexed { index, (key, group) ->
+            val head = group.first()
+            val title = head.recordTitle
+            if (groups.size == 1) item(key = "h-$tab-$key") {
+                Row(Modifier.padding(start = 4.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (head.isClaude) ClaudeChip(Modifier.padding(end = 6.dp))
+                    Text("$title · ${group.size}", fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp, color = Wb.colors.muted)
+                }
             }
-            if (groups.size > 1) item(key = "h-$tab-${record.first}") {
+            if (groups.size > 1) item(key = "h-$tab-$key") {
                 val count = group.count { marks[it.id] == true }
                 GroupHeader(
-                    label = "${record.second} · ${group.size}",
+                    label = "$title · ${group.size}",
+                    claude = head.isClaude,
                     state = when (count) { group.size -> ToggleableState.On; 0 -> ToggleableState.Off; else -> ToggleableState.Indeterminate },
                     enabled = !busy,
                     // 전부 체크돼 있으면 모두 풀고, 아니면(일부·없음) 모두 체크한다
@@ -267,8 +287,8 @@ fun ReviewScreen(
                     modifier = if (index == 0) Modifier else Modifier.padding(top = 8.dp),
                 )
             }
-            // 이 기록의 AI 연결 제안 칩(DEC-75): 후보를 고르기 전에 프로젝트부터 정하면 '추가할 곳'이 따라간다
-            val recordId = record.first
+            // 이 기록의 AI 연결 제안 칩(DEC-75): 후보를 고르기 전에 프로젝트부터 정하면 '추가할 곳'이 따라간다. Claude 묶음은 기록이 없어 없음
+            val recordId = head.recordId
             val recordSuggestions = recordId?.let { suggestionsOf(it) }.orEmpty()
             if (recordId != null && recordSuggestions.isNotEmpty()) item(key = "s-$tab-$recordId") {
                 FlowRow(
@@ -276,7 +296,7 @@ fun ReviewScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    recordSuggestions.forEach { SuggestionChip(it.project.name) { suggestFor = recordId to record.second } }
+                    recordSuggestions.forEach { SuggestionChip(it.project.name) { suggestFor = recordId to title } }
                 }
             }
             items(group, key = { it.id }) { row ->
@@ -286,14 +306,16 @@ fun ReviewScreen(
                     status = row.status,
                     checked = marks[row.id] == true,
                     onChecked = { marks[row.id] = it },
-                    source = "회의록 보기",
-                    onOpenSource = record.first?.let { id -> { onOpenRecord(id, record.second) } },
+                    source = if (row.isClaude) null else "회의록 보기",
+                    onOpenSource = recordId?.let { id -> { onOpenRecord(id, title) } },
                     edited = row.id in edits,
                     // 변경 제안은 전후를 보고 승인·버림만 한다(고친 값은 새 할 일 후보에만). 미룬 후보는 '지금 검토' 뒤에 고친다
                     onEdit = if (row.targetId == null && !snoozedTab) ({ field -> editing = row to field }) else null,
                     before = row.before,
                     badges = if (snoozedTab) listOfNotNull(Snooze.label(row.snoozedUntil)?.let { "미룸 $it" to Tone.Info }) else emptyList(),
                     footnote = if (snoozedTab) retentionNote(row) else null,
+                    suggestedPlace = if (row.isClaude && row.targetId == null) placeNameOf(row.after, places) else null,
+                    placeName = { placeNameOf(it, places) },
                 )
             }
         }
@@ -309,7 +331,7 @@ fun ReviewScreen(
             val tabRows = when (tab) { TAB_TODAY -> todayRows; TAB_SNOOZED -> snoozedRows; else -> emptyList() }
             val marks = if (tab == TAB_SNOOZED) snoozeChecked else checked
             val tabSelected = if (tab == TAB_SNOOZED) snoozedSelected else todaySelected
-            val groups = tabRows.groupBy { it.recordId to it.recordTitle }
+            val groups = tabRows.groupBy { it.groupKey }
             // 목업처럼 [오늘 | 미룬 항목 | 처리됨] ☐ 전체 선택을 한 줄에(사용자 요청 11/05: 꽉 찬 탭은 여백이 커 보였음).
             // 전체 선택은 같은 녹음을 여러 번 올려 후보가 쌓였을 때 한 번에 고르고 버리는 용도(10/26). 고른 개수는 아래 버튼에 보인다.
             // 전체 선택은 줄 오른쪽 끝(11/06 사용자 요청). 좁아서 다음 줄로 내려가도 오른쪽에 붙는다
@@ -402,10 +424,15 @@ fun ReviewScreen(
                                 status = p.row.status,
                                 checked = false,
                                 onChecked = null,
-                                source = "${p.row.recordTitle} · 회의록 보기",
+                                source = if (p.row.isClaude) null else "${p.row.recordTitle} · 회의록 보기",
                                 onOpenSource = p.row.recordId?.let { id -> { onOpenRecord(id, p.row.recordTitle) } },
                                 before = p.row.before,
-                                badges = listOfNotNull(Snooze.date(p.processedAt)?.let { "${it.monthValue}/${it.dayOfMonth} 처리" to Tone.Mute }),
+                                badges = listOfNotNull(
+                                    if (p.row.isClaude) "Claude · ${p.row.recordTitle}" to Tone.Mute else null,
+                                    Snooze.date(p.processedAt)?.let { "${it.monthValue}/${it.dayOfMonth} 처리" to Tone.Mute },
+                                ),
+                                suggestedPlace = if (p.row.isClaude && p.row.targetId == null) placeNameOf(p.row.after, places) else null,
+                                placeName = { placeNameOf(it, places) },
                             )
                         }
                     }
@@ -420,7 +447,11 @@ fun ReviewScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     // 기록 상세처럼 추가 버튼 바로 위에(목업 S05 xt-bar를 검토함에도, 11/06 사용자 요청)
-                    if (tab == TAB_TODAY) AddPlaceRow(addPlace, places) { pickedPlace = it; placeTouched = true }
+                    if (tab == TAB_TODAY) AddPlaceRow(
+                        addPlace, places, perRow = perRow,
+                        // '제안한 곳대로'를 고르면 직접 고른 곳을 풀고 줄마다로 돌아간다
+                        onPerRow = if (hasClaudeNew || perRow) ({ pickedPlace = null; placeTouched = false }) else null,
+                    ) { pickedPlace = it; placeTouched = true }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         val canAct = !busy && tabSelected.isNotEmpty()
                         SecondaryButton(
@@ -436,7 +467,7 @@ fun ReviewScreen(
                         if (tab == TAB_SNOOZED) {
                             PrimaryButton("지금 검토 (${tabSelected.size})", enabled = canAct, modifier = Modifier.weight(1f), onClick = { snooze(tabSelected, null) })
                         } else {
-                            PrimaryButton("선택한 할 일 추가 (${tabSelected.size})", enabled = canAct, modifier = Modifier.weight(1f), onClick = { approve(tabSelected, addPlace) })
+                            PrimaryButton("선택한 할 일 추가 (${tabSelected.size})", enabled = canAct, modifier = Modifier.weight(1f), onClick = { approve(tabSelected) })
                         }
                     }
                 }
@@ -527,6 +558,8 @@ private fun GroupHeader(
     rowHeight: Dp = 48.dp,
     /** false면 줄 전체가 아니라 체크+글자만큼(탭 줄 오른쪽 '전체 선택') */
     fill: Boolean = true,
+    /** Claude 제안 묶음이면 이름 앞에 'Claude' 칩(DEC-121) */
+    claude: Boolean = false,
 ) {
     Row(
         (if (fill) modifier.fillMaxWidth() else modifier)
@@ -541,6 +574,21 @@ private fun GroupHeader(
             colors = CheckboxDefaults.colors(checkedColor = Wb.colors.primary, uncheckedColor = Wb.colors.borderStrong),
             modifier = Modifier.padding(start = 4.dp).size(rowHeight),
         )
+        if (claude) ClaudeChip(Modifier.padding(end = 6.dp))
         Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp, color = Wb.colors.muted)
     }
+}
+
+/** 출처 'Claude' 칩 — 글자만, 로고 없음(목업 workbrain-review-claude-android.html) */
+@Composable
+private fun ClaudeChip(modifier: Modifier = Modifier) {
+    Text(
+        "Claude",
+        style = MaterialTheme.typography.labelMedium,
+        color = Wb.colors.ink,
+        modifier = modifier
+            .border(1.dp, Wb.colors.borderStrong, PillShape)
+            .background(Wb.colors.card, PillShape)
+            .padding(horizontal = 8.dp, vertical = 1.dp),
+    )
 }

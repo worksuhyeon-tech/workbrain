@@ -1,9 +1,10 @@
-// Claude MCP 커넥터(FR-21, DEC-116·DEC-120, Design §4.8). Claude(웹·폰 앱·Claude Code)가 할 일을 넣고 읽는다.
+// Claude MCP 커넥터(FR-21, DEC-116·DEC-120·DEC-121, Design §4.8). Claude(웹·폰 앱·Claude Code)가 할 일을 넣고 읽는다.
+// 곳을 짐작한 새 할 일과 있는 할 일 고치기는 검토함 제안으로만 넣는다(wb_mcp_suggest, 사용자가 앱에서 승인).
 // - GET  /mcp/.well-known/oauth-protected-resource : 열쇠를 어디서 받는지 알려 준다(열쇠 없이)
 // - POST /mcp : MCP Streamable HTTP(상태 없음, JSON 응답). 열쇠가 없거나 틀리면 401 + 안내 머리
 // 열쇠 검사: getUser로 세션이 살아 있는지(끊은 연결은 바로 막힘) + 열쇠의 client_id가 등록한 Claude 앱인지.
 // 서버 키를 쓰지 않고 받은 열쇠로 읽고 쓴다 → 앱·웹과 같은 RLS·열 권한·트리거.
-// 로그에는 열쇠·할 일 제목·검색어를 남기지 않는다(도구 이름·결과 코드만, G4).
+// 로그에는 열쇠·할 일 제목·검색어·근거를 남기지 않는다(도구 이름·결과 코드만, G4).
 // 배포: npx -y supabase@2.122.0 functions deploy mcp --project-ref xupzzlpmysnljxlmygjy --no-verify-jwt --use-api
 import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { McpServer } from "npm:@modelcontextprotocol/sdk@1.25.3/server/mcp.js";
@@ -15,7 +16,10 @@ import {
   bearerOf,
   byDue,
   challengeHeader,
+  changeLines,
   checkAddTask,
+  checkReason,
+  checkSuggestChange,
   FIND_LIMIT,
   findText,
   groupToday,
@@ -25,12 +29,16 @@ import {
   placeMissText,
   placesText,
   protectedResource,
+  refusedText,
   seoulToday,
   serverErrorOf,
   sortPlaces,
+  suggestedChangeText,
+  suggestedTaskText,
   type TaskRow,
   todayText,
   type ToolName,
+  UNSORTED,
 } from "../_shared/mcp.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -92,6 +100,21 @@ function run(db: SupabaseClient, tool: ToolName, body: () => Promise<{ result: T
   };
 }
 
+/** 곳 이름 → 하나로 찾기. 못 찾거나 여럿이면 Claude에게 돌려줄 실패 결과 */
+async function findPlace(db: SupabaseClient, asked: string, suffix: string): Promise<{ place: Place } | { result: ToolResult; code: string }> {
+  const m = matchPlace(await loadPlaces(db), asked);
+  if (m.kind === "found") return { place: m.place };
+  return { result: fail(placeMissText(asked, m).replace(" 할 일은 넣지 않았어요.", suffix)), code: m.kind === "ambiguous" ? "place_ambiguous" : "place_not_found" };
+}
+
+const placeFields = (place: Place) => ({ project_id: place.type === "PROJECT" ? place.id : null, area_id: place.type === "AREA" ? place.id : null });
+
+/** 검토함 제안 넣기(서버 0049). 거절은 오류가 아니라 결과 코드로 온다 */
+async function suggest(db: SupabaseClient, taskId: string | null, after: Record<string, unknown>, reason: string, source: string | null) {
+  const r = must<{ result: string; id?: string }>(await db.rpc("wb_mcp_suggest", { p_task_id: taskId, p_after: after, p_reason: reason, p_source: source }));
+  return r.result === "suggested" && r.id ? { id: r.id } : refusedText(r.result);
+}
+
 async function loadPlaces(db: SupabaseClient): Promise<Place[]> {
   const [projects, areas] = await Promise.all([
     db.from("project").select("id,name").is("archived_at", null),
@@ -110,7 +133,7 @@ function buildServer(db: SupabaseClient): McpServer {
 
   server.registerTool("list_places", {
     title: "프로젝트·반복실행 목록",
-    description: "WorkBrain에서 할 일을 넣을 수 있는 곳(보관 안 된 프로젝트·반복실행) 이름 목록. add_task의 place에 이 이름을 쓴다.",
+    description: "WorkBrain에서 할 일을 넣을 수 있는 곳(보관 안 된 프로젝트·반복실행) 이름 목록. add_task·suggest_task·suggest_change의 place에 이 이름을 쓴다.",
     inputSchema: {},
     annotations: { readOnlyHint: true },
   }, run(db, "list_places", async () => ({ result: text(placesText(await loadPlaces(db))) })));
@@ -118,7 +141,10 @@ function buildServer(db: SupabaseClient): McpServer {
   server.registerTool("add_task", {
     title: "할 일 넣기",
     description: "WorkBrain에 할 일 하나를 바로 넣는다(검토함을 거치지 않음). 날짜·시각은 한국 시간 기준으로 계산해서 넣는다. " +
-      "기한이 '다음 주'처럼 날짜로 정할 수 없으면 due_text에 그 말을 그대로. 곳(place)을 말하지 않았으면 비워 두면 '정리 안 됨'에 들어간다. " +
+      "기한이 '다음 주'처럼 날짜로 정할 수 없으면 due_text에 그 말을 그대로. " +
+      // DEC-121: Claude가 짐작한 곳으로 바로 넣지 않는다(곳 정리는 사용자가 앱에서 승인)
+      "place에는 사용자가 말했거나 대화에서 확인한 곳만 넣는다. 곳을 짐작만 했으면 이 도구 대신 suggest_task(검토함 제안), 짐작도 못 하면 place를 비워 '정리 안 됨'에. " +
+      "이미 있는 할 일인지 먼저 find_tasks로 보고, 있으면 새로 넣지 말고 바꿀 것만 suggest_change로. " +
       "다른 사람이 할 일(팔로업)이면 person에 그 사람 이름. " +
       // 12/8 사용자 결정: 회의록에서 뽑은 할 일이 검토함 없이 한꺼번에 들어가지 않게, 여러 개면 먼저 보여 주고 고르게 한다
       "여러 개를 한꺼번에 넣을 때(회의록·메모·대화에서 할 일을 뽑을 때 등)는 넣기 전에 넣을 목록(제목·곳·기한·담당)을 먼저 보여 주고, " +
@@ -128,7 +154,7 @@ function buildServer(db: SupabaseClient): McpServer {
       due_date: z.string().optional().describe("기한 날짜 YYYY-MM-DD(한국 날짜)"),
       due_time: z.string().optional().describe("기한 시각 HH:MM(24시간, 한국 시각). due_date와 같이"),
       due_text: z.string().optional().describe("날짜로 정할 수 없는 기한 원문(예: 다음 주, 이번 달 안). due_date와 같이 쓰지 않음"),
-      place: z.string().optional().describe("프로젝트·반복실행 이름(list_places). 비우면 '정리 안 됨'"),
+      place: z.string().optional().describe("사용자가 말했거나 확인한 프로젝트·반복실행 이름(list_places). 비우면 '정리 안 됨'"),
       person: z.string().optional().describe("다른 사람이 할 일이면 그 사람 이름(팔로업). 내 할 일이면 비움"),
       priority: z.number().int().optional().describe("1 높음 · 2 보통(기본) · 3 낮음"),
       subtasks: z.array(z.string()).optional().describe("하위 할 일 제목 목록(최대 20개). 실제로 할 행동만 넣는다 — 메일에 쓸 내용·규칙 같은 메모는 넣지 않는다"),
@@ -140,9 +166,9 @@ function buildServer(db: SupabaseClient): McpServer {
       if (!checked.ok) return { result: fail(checked.message), code: "invalid_input" };
       let place: Place | null = null;
       if (input.place?.trim()) {
-        const m = matchPlace(await loadPlaces(db), input.place);
-        if (m.kind !== "found") return { result: fail(placeMissText(input.place.trim(), m)), code: m.kind === "ambiguous" ? "place_ambiguous" : "place_not_found" };
-        place = m.place;
+        const found = await findPlace(db, input.place.trim(), " 할 일은 넣지 않았어요.");
+        if (!("place" in found)) return found;
+        place = found.place;
       }
       const fields = { ...checked.fields };
       if (place?.type === "PROJECT") fields.project_id = place.id;
@@ -162,9 +188,88 @@ function buildServer(db: SupabaseClient): McpServer {
       return { result: text(addedText({ fields, place, subtasksAdded: added, subtasksFailed: failed }, today)), taskId: created.id, code: failed ? "subtasks_failed" : null };
     })());
 
+  server.registerTool("suggest_task", {
+    title: "새 할 일 제안(검토함)",
+    description: "곳(프로젝트·반복실행)을 사용자가 말하지 않았는데 Claude가 짐작한 새 할 일을 WorkBrain 검토함에 제안한다. " +
+      "바로 할 일이 되지 않고, 사용자가 앱 검토함에서 곳을 확인·승인해야 할 일이 된다. 사용자가 곳을 말했거나 확인했으면 이 도구 대신 add_task. " +
+      "넣기 전에 find_tasks로 이미 있는 할 일인지 보고, 있으면 suggest_change. 여러 개를 한꺼번에 제안할 때는 넣기 전에 목록(제목·짐작한 곳·기한·담당)을 먼저 보여 준다. " +
+      "reason에는 근거 한 줄(원문 위치·문장), source에는 회의록 제목 같은 출처를 넣는다 — 검토함에 그대로 보인다.",
+    inputSchema: {
+      title: z.string().describe("할 일 제목(1~200자)"),
+      place: z.string().describe("짐작한 프로젝트·반복실행 이름(list_places). 검토함에서 처음 값이 되고 사용자가 바꿀 수 있다"),
+      reason: z.string().describe("근거 한 줄(1~200자). 원문 위치·문장, 예: 32:10 '시나리오 초안은 금요일까지'"),
+      source: z.string().optional().describe("출처 제목(1~100자, 회의록 제목 등). 비우면 'Claude 대화'"),
+      due_date: z.string().optional().describe("기한 날짜 YYYY-MM-DD(한국 날짜)"),
+      due_time: z.string().optional().describe("기한 시각 HH:MM(24시간, 한국 시각). due_date와 같이"),
+      due_text: z.string().optional().describe("날짜로 정할 수 없는 기한 원문(예: 다음 주). due_date와 같이 쓰지 않음"),
+      person: z.string().optional().describe("다른 사람이 할 일이면 그 사람 이름(팔로업). 내 할 일이면 비움"),
+      priority: z.number().int().optional().describe("1 높음 · 2 보통(기본) · 3 낮음"),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+  }, (input) =>
+    run(db, "suggest_task", async () => {
+      const checked = checkAddTask(input);
+      if (!checked.ok) return { result: fail(checked.message), code: "invalid_input" };
+      const why = checkReason(input.reason, input.source);
+      if (!why.ok) return { result: fail(why.message), code: "invalid_input" };
+      if (!input.place?.trim()) return { result: fail("place(짐작한 곳)를 주세요. 곳을 짐작할 수 없으면 add_task로 '정리 안 됨'에 넣어요."), code: "invalid_input" };
+      const found = await findPlace(db, input.place.trim(), " 제안은 넣지 않았어요.");
+      if (!("place" in found)) return found;
+      const after = { ...checked.fields, ...placeFields(found.place) };
+      const r = await suggest(db, null, after, why.reason, why.source);
+      if (!("id" in r)) return { result: fail(r.text), code: r.code };
+      return { result: text(suggestedTaskText(after, found.place, seoulToday(new Date()))) };
+    })());
+
+  server.registerTool("suggest_change", {
+    title: "할 일 고치기 제안(검토함)",
+    description: "이미 있는 WorkBrain 할 일의 곳·제목·기한·담당·중요도를 바꾸자고 검토함에 제안한다. 바로 바뀌지 않고 사용자가 앱에서 승인해야 바뀐다. " +
+      "task_id는 find_tasks·today_tasks 줄 끝 [id:…] 번호(사용자에게 보여 주지 않는다). 바꿀 칸만 준다. person에 '나'를 주면 내 할 일로. " +
+      "끝내기·지우기·하위 할 일 바꾸기는 할 수 없다 — 사용자에게 앱에서 해 달라고 안내한다. " +
+      "reason에는 근거 한 줄(원문 위치·문장), source에는 회의록 제목 같은 출처를 넣는다.",
+    inputSchema: {
+      task_id: z.string().describe("바꿀 할 일 번호(find_tasks·today_tasks 줄 끝 [id:…])"),
+      reason: z.string().describe("근거 한 줄(1~200자). 원문 위치·문장"),
+      source: z.string().optional().describe("출처 제목(1~100자, 회의록 제목 등). 비우면 'Claude 대화'"),
+      place: z.string().optional().describe("옮길 프로젝트·반복실행 이름(list_places)"),
+      title: z.string().optional().describe("새 제목(1~200자)"),
+      due_date: z.string().optional().describe("새 기한 날짜 YYYY-MM-DD(한국 날짜)"),
+      due_time: z.string().optional().describe("새 기한 시각 HH:MM(24시간). due_date와 같이"),
+      due_text: z.string().optional().describe("날짜로 정할 수 없는 새 기한 원문(예: 다음 주). due_date와 같이 쓰지 않음"),
+      person: z.string().optional().describe("새 담당: 다른 사람 이름(팔로업) 또는 '나'"),
+      priority: z.number().int().optional().describe("새 중요도 1 높음 · 2 보통 · 3 낮음"),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+  }, (input) =>
+    run(db, "suggest_change", async () => {
+      const checked = checkSuggestChange(input);
+      if (!checked.ok) return { result: fail(checked.message), code: "invalid_input" };
+      const why = checkReason(input.reason, input.source);
+      if (!why.ok) return { result: fail(why.message), code: "invalid_input" };
+      const taskId = input.task_id.trim();
+      const after = { ...checked.after };
+      let newPlace: Place | null = null;
+      if (input.place?.trim()) {
+        const found = await findPlace(db, input.place.trim(), " 제안은 넣지 않았어요.");
+        if (!("place" in found)) return found;
+        newPlace = found.place;
+        Object.assign(after, placeFields(newPlace));
+      }
+      // 제목·지금 곳 이름은 돌려줄 글에만 쓴다(남의 할 일·없는 번호는 서버가 not-found로 같게 답함)
+      const task = must<TaskRow | null>(await db.from("task").select(TASK_COLUMNS).eq("id", taskId).maybeSingle());
+      const r = await suggest(db, taskId, after, why.reason, why.source);
+      if (!("id" in r)) return { result: fail(r.text), code: r.code, taskId: task ? taskId : null };
+      const saved = must<{ before_json: Record<string, unknown>; after_json: Record<string, unknown> }>(
+        await db.from("change_proposal").select("before_json,after_json").eq("id", r.id).single(),
+      );
+      const nowPlace = task?.project?.name ?? task?.area?.name ?? UNSORTED;
+      const lines = changeLines(saved.before_json, saved.after_json, { before: nowPlace, after: newPlace?.name ?? nowPlace }, seoulToday(new Date()));
+      return { result: text(suggestedChangeText(task?.title ?? "", lines)), taskId };
+    })());
+
   server.registerTool("today_tasks", {
     title: "오늘 할 일",
-    description: "WorkBrain 앱 오늘 탭과 같은 목록: 지연 · 오늘 마감 · 챙길 팔로업, 오늘 끝낸 개수.",
+    description: "WorkBrain 앱 오늘 탭과 같은 목록: 지연 · 오늘 마감 · 챙길 팔로업, 오늘 끝낸 개수. 줄 끝 [id:…]는 suggest_change에 쓰는 번호로, 사용자에게 보여 줄 때는 뺀다.",
     inputSchema: {},
     annotations: { readOnlyHint: true },
   }, run(db, "today_tasks", async () => {
@@ -181,7 +286,8 @@ function buildServer(db: SupabaseClient): McpServer {
 
   server.registerTool("find_tasks", {
     title: "할 일 찾기",
-    description: "WorkBrain 할 일 찾기. query가 있으면 제목·내용 글자로 찾고(2자 이상), 없으면 place의 안 끝난 할 일 목록. query·place 중 하나는 꼭 준다.",
+    description: "WorkBrain 할 일 찾기. query가 있으면 제목·내용 글자로 찾고(2자 이상), 없으면 place의 안 끝난 할 일 목록. query·place 중 하나는 꼭 준다. " +
+      "줄 끝 [id:…]는 suggest_change에 쓰는 번호로, 사용자에게 보여 줄 때는 뺀다.",
     inputSchema: {
       query: z.string().optional().describe("찾을 글자(2자 이상)"),
       place: z.string().optional().describe("프로젝트·반복실행 이름(list_places)으로 좁히기"),
@@ -196,9 +302,9 @@ function buildServer(db: SupabaseClient): McpServer {
       if (q && q.length < 2) return { result: fail("찾을 글자는 2자 이상이어야 해요."), code: "invalid_input" };
       let place: Place | null = null;
       if (askedPlace) {
-        const m = matchPlace(await loadPlaces(db), askedPlace);
-        if (m.kind !== "found") return { result: fail(placeMissText(askedPlace, m).replace(" 할 일은 넣지 않았어요.", "")), code: m.kind === "ambiguous" ? "place_ambiguous" : "place_not_found" };
-        place = m.place;
+        const found = await findPlace(db, askedPlace, "");
+        if (!("place" in found)) return found;
+        place = found.place;
       }
       const today = seoulToday(new Date());
       const includeDone = input.include_done === true;

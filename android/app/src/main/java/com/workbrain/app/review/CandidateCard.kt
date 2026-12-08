@@ -1,5 +1,6 @@
 package com.workbrain.app.review
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -82,10 +83,14 @@ fun CandidateCard(
     badges: List<Pair<String, Tone>> = emptyList(),
     /** 근거 문장 위 작은 안내(예: 미룬 후보의 근거·음성 보관 기한, Design §3.7) */
     footnote: String? = null,
+    /** Claude가 짐작한 곳(DEC-121): 점선 칩 '{곳} · 제안'. 누르지 않는다(곳은 아래 '추가할 곳'으로 바꿈) */
+    suggestedPlace: String? = null,
+    /** 곳 칸 → 이름(Claude 고치기 제안의 '곳' 줄) */
+    placeName: (JsonObject) -> String = { "" },
 ) {
     val ambiguous = after["due_ambiguous"]?.jsonPrimitive?.booleanOrNull == true
     val due = dueLabel(after.str("due_date"), after.str("due_time"), ambiguous, after.str("due_text"))
-    val changes = before?.let { changeLines(it, after) }
+    val changes = before?.let { changeLines(it, after, placeName) }
     // 누를 수 있는 뱃지는 끝에 ▾를 붙여 고칠 수 있음을 보인다
     @Composable
     fun EditableChip(text: String, tone: Tone, field: CandidateField) {
@@ -123,6 +128,7 @@ fun CandidateCard(
                             // 기한이 없으면 고칠 수 있을 때만 '+ 기한'으로 넣을 자리를 보인다
                             onEdit != null -> WbChip("+ 기한", Tone.Mute, Modifier.clip(PillShape).clickable { onEdit(CandidateField.Due) })
                         }
+                        suggestedPlace?.let { SuggestedPlaceChip(it) }
                         // 검토함에서는 보기만 한다. 받는 사람은 기록 상세나 추가한 뒤 할 일 줄에서 고친다
                         CandidateExtraChips(after, null)
                     }
@@ -167,13 +173,36 @@ private fun LinkText(text: String, icon: ImageVector, onClick: (() -> Unit)?) {
     }
 }
 
-/** 변경 제안의 전후 한 줄씩: "담당: 팔로업 · 박지연 → 팔로업 · 박지훈", "기한: 10/23(금) → 10/27(화)" */
-private fun changeLines(before: JsonObject, after: JsonObject): List<String> = buildList {
-    if ("owner_kind" in after) {
-        add("담당: ${ownerLabel(before.str("owner_kind"), before.str("assignee"))} → ${ownerLabel(after.str("owner_kind"), after.str("assignee"))}")
+/** Claude가 짐작한 곳 점선 칩 '📁 {곳} · 제안'(목업 workbrain-review-claude-android.html) */
+@Composable
+private fun SuggestedPlaceChip(name: String) {
+    Row(
+        Modifier.border(1.dp, Wb.colors.borderStrong, PillShape).padding(horizontal = 8.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(WbIcons.Folder, contentDescription = null, tint = Wb.colors.body, modifier = Modifier.size(13.dp))
+        Text(" $name · 제안", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Wb.colors.body)
     }
-    if ("due_date" in after) {
-        fun label(o: JsonObject) = dueLabel(o.str("due_date"), o.str("due_time"), o["due_ambiguous"]?.jsonPrimitive?.booleanOrNull == true, o.str("due_text")) ?: "없음"
-        add("기한: ${label(before)} → ${label(after)}")
+}
+
+private val PRIORITY_NAME = mapOf(1 to "높음", 2 to "보통", 3 to "낮음")
+
+/**
+ * 변경 제안의 전후 한 줄씩, 달라진 칸만: "곳: 정리 안 됨 → AI 상담", "담당: 팔로업 · 박지연 → 팔로업 · 박지훈", "기한: 10/23(금) → 10/27(화)".
+ * 녹음 변경 제안은 after에 바뀌는 칸만 있고, Claude 고치기 제안(DEC-121)은 전후 모두 칸 묶음 전체라 값을 견줘 같은 칸은 뺀다
+ */
+internal fun changeLines(before: JsonObject, after: JsonObject, placeName: (JsonObject) -> String): List<String> = buildList {
+    fun line(label: String, has: Boolean, read: (JsonObject) -> String) {
+        if (!has) return
+        val from = read(before)
+        val to = read(after)
+        if (from != to) add("$label: $from → $to")
     }
+    line("곳", "project_id" in after || "area_id" in after, placeName)
+    line("제목", "title" in after) { it.str("title").orEmpty() }
+    line("담당", "owner_kind" in after) { ownerLabel(it.str("owner_kind"), it.str("assignee")) }
+    line("기한", "due_date" in after) {
+        dueLabel(it.str("due_date"), it.str("due_time"), it["due_ambiguous"]?.jsonPrimitive?.booleanOrNull == true, it.str("due_text")) ?: "없음"
+    }
+    line("중요도", "priority" in after) { PRIORITY_NAME[it.str("priority")?.toIntOrNull() ?: 2] ?: "보통" }
 }

@@ -25,6 +25,8 @@ export interface InboxAudio {
 /** 검토함 한 줄: 제안 + 나온 기록 + 근거 전사·음성 보관 기한 */
 export interface InboxRow extends ProposalRow {
   created_at: string | null
+  /** 'claude' = Claude가 넣은 제안(DEC-121): 기록이 없고 recordTitle은 Claude가 붙인 출처 제목 */
+  origin: 'analysis' | 'claude'
   recordId: string | null
   recordTitle: string
   recordAt: string | null
@@ -52,10 +54,11 @@ const STATE_COLUMNS = 'id,status,revision,target_id,base_version,before_json,aft
 
 // 후보 → 분석 → 전사 → 기록 → 음성을 한 번에 따라간다(앱 INBOX_COLUMNS)
 const INBOX_COLUMNS =
-  'id,status,revision,after_json,rationale,target_id,before_json,snoozed_until,created_at,target_type,' +
+  'id,status,revision,after_json,rationale,target_id,before_json,snoozed_until,created_at,target_type,origin,source_title,' +
   'analysis_run(transcript_version(retention_expires_at,source_record(id,title,occurred_at,ingested_at,audio_asset(retention_expires_at,purged_at))))'
 
 interface InboxRaw extends Omit<InboxRow, 'recordId' | 'recordTitle' | 'recordAt' | 'transcriptExpiresAt' | 'audio'> {
+  source_title: string | null
   analysis_run: {
     transcript_version: {
       retention_expires_at: string | null
@@ -67,7 +70,11 @@ interface InboxRaw extends Omit<InboxRow, 'recordId' | 'recordTitle' | 'recordAt
 function toInbox(r: InboxRaw): InboxRow {
   const tv = r.analysis_run?.transcript_version
   const rec = tv?.source_record
-  const { analysis_run: _run, ...rest } = r
+  const { analysis_run: _run, source_title: sourceTitle, ...rest } = r
+  // Claude 제안은 기록·전사가 없다: 출처 제목·만든 날로 묶고, 근거 보관 기한이 없어 미루기는 1년까지(DEC-121)
+  if (r.origin === 'claude') {
+    return { ...rest, recordId: null, recordTitle: sourceTitle?.trim() || 'Claude 대화', recordAt: r.created_at, transcriptExpiresAt: null, audio: null }
+  }
   return {
     ...rest,
     recordId: rec?.id ?? null,

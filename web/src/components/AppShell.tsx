@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { BrandLogo, Icons } from './icons'
 import { cn } from '../lib/cn'
@@ -42,6 +42,21 @@ export function AppShell({ email, children }: { email: string; children: ReactNo
   const location = useLocation()
   const { toggle } = useTheme()
   const [menuOpen, setMenuOpen] = useState(false)
+  const searchRef = useRef<HTMLInputElement>(null)
+
+  // Ctrl+Shift+F(맥 ⌘+Shift+F): 검색창으로 바로(12/8 사용자 요청). 검색 화면에서는 그 화면의 검색어 칸으로.
+  // 글자 대신 자판 위치(code)로 봐서 한글 입력 중에도 된다. 적어 둔 검색어는 골라 두어 바로 고쳐 쓸 수 있게
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || e.code !== 'KeyF') return
+      e.preventDefault()
+      const target = document.querySelector<HTMLInputElement>('input[data-search-page]') ?? searchRef.current
+      target?.focus()
+      target?.select()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   return (
     <div className="grid h-screen grid-cols-[64px_1fr] grid-rows-[56px_1fr] [grid-template-areas:'rail_topbar''rail_main'] min-[761px]:grid-cols-[240px_1fr]">
@@ -75,7 +90,16 @@ export function AppShell({ email, children }: { email: string; children: ReactNo
           }}
         >
           <Icons.search size={15} />
-          <input name="q" type="text" placeholder="프로젝트·회의록·할 일 검색" aria-label="검색" className="w-full border-0 bg-transparent text-body outline-none" />
+          <input
+            ref={searchRef}
+            name="q"
+            type="text"
+            placeholder="프로젝트·회의록·할 일 검색"
+            aria-label="검색"
+            aria-keyshortcuts="Control+Shift+F"
+            title="검색 (Ctrl+Shift+F)"
+            className="w-full border-0 bg-transparent text-body outline-none"
+          />
         </form>
         <div className="flex-1" />
         <button type="button" aria-label="테마 전환" onClick={toggle} className="grid size-[34px] place-items-center rounded-md text-muted hover:bg-surface hover:text-ink">

@@ -360,6 +360,8 @@ fun PlaceField(
     type: PlaceType?,
     places: List<Place>,
     modifier: Modifier = Modifier.fillMaxWidth().height(48.dp),
+    /** 맨 위 특별한 한 줄(검토함 '제안한 곳대로' = 줄마다 제안한 곳, DEC-121)과 눌렀을 때 */
+    first: Pair<String, () -> Unit>? = null,
     onPick: (Place?) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
@@ -381,6 +383,14 @@ fun PlaceField(
             }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.widthIn(min = 260.dp)) {
+            first?.let { (text, onClick) ->
+                DropdownMenuItem(
+                    text = { Text(text) },
+                    leadingIcon = { Icon(WbIcons.Folder, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    onClick = { open = false; onClick() },
+                )
+                HorizontalDivider(color = Wb.colors.border)
+            }
             DropdownMenuItem(
                 text = { Text(UNSORTED) },
                 leadingIcon = { Icon(placeIcon(null), contentDescription = null, modifier = Modifier.size(18.dp)) },

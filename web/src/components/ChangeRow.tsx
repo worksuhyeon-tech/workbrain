@@ -5,9 +5,12 @@ import { TONE_CHIP } from './ui'
 
 const CHIP = 'rounded-full px-2.5 py-[3px] text-xs font-bold whitespace-nowrap'
 
-/** 기존 할 일 변경 한 줄: 대상 제목 + 바뀐 칸 '전 → 후' + 근거(앱 CandidateCard before) */
-export function ChangeRow({ p }: { p: Pick<ProposalRow, 'before_json' | 'after_json' | 'status' | 'rationale'> }) {
-  const lines = changeLines(p.before_json, p.after_json)
+/**
+ * 기존 할 일 변경 한 줄: 대상 제목 + 바뀐 칸 '전 → 후' + 근거(앱 CandidateCard before).
+ * placeName: 곳 칸 → 이름(Claude 고치기 제안의 '곳' 줄, DEC-121)
+ */
+export function ChangeRow({ p, placeName }: { p: Pick<ProposalRow, 'before_json' | 'after_json' | 'status' | 'rationale'>; placeName?: (o: Record<string, unknown>) => string }) {
+  const lines = changeLines(p.before_json, p.after_json, placeName)
   const title = (typeof p.before_json?.title === 'string' && p.before_json.title) || (typeof p.after_json.title === 'string' ? p.after_json.title : '')
   return (
     <div className="border-b border-border px-4 py-3 last:border-b-0">
@@ -18,7 +21,7 @@ export function ChangeRow({ p }: { p: Pick<ProposalRow, 'before_json' | 'after_j
       </div>
       {lines.map((l) => (
         <div key={l.label} className="mt-1 flex flex-wrap items-center gap-2 text-[13px]">
-          <span className="w-10 text-muted">{l.label}</span>
+          <span className="w-11 text-muted">{l.label}</span>
           {l.from != null && <s className="text-muted">{l.from}</s>}
           {l.from != null && <span className="text-muted">→</span>}
           <span className={cn(CHIP, TONE_CHIP.good)}>{l.to}</span>

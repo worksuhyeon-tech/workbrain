@@ -291,20 +291,29 @@ export function candidateDueLabel(after: Json): string | null {
   return null
 }
 
+const PRIORITY_NAME: Record<number, string> = { 1: '높음', 2: '보통', 3: '낮음' }
+
 /**
- * 기존 할 일 변경 제안의 바뀐 칸(DEC-38: 전후를 나란히). 제목·담당·기한 중 달라진 것만,
- * 바뀌기 전 값이 없으면(옛 제안) 바뀐 뒤 값만 보여 주도록 from = null
+ * 기존 할 일 변경 제안의 바뀐 칸(DEC-38: 전후를 나란히). 곳·제목·담당·기한·중요도 중 달라진 것만(곳·중요도는 Claude 제안, DEC-121),
+ * 바뀌기 전 값이 없으면(옛 제안) 바뀐 뒤 값만 보여 주도록 from = null.
+ * placeName: 곳 id → 이름(지금 곳 목록에 없으면 부르는 쪽이 '보관된 곳'). 곳 칸이 없는 제안(녹음 변경 제안)은 곳 줄이 없다
  */
-export function changeLines(before: Json | null, after: Json): { label: string; from: string | null; to: string }[] {
+export function changeLines(before: Json | null, after: Json, placeName: (o: Json) => string = () => ''): { label: string; from: string | null; to: string }[] {
   const owner = (o: Json) => ownerLabel(o.owner_kind, o.assignee)
   const due = (o: Json) => candidateDueLabel(o) ?? '기한 없음'
   const title = (o: Json) => (typeof o.title === 'string' ? o.title : '')
+  const priority = (o: Json) => PRIORITY_NAME[Number(o.priority ?? 2)] ?? '보통'
   const lines: { label: string; from: string | null; to: string }[] = []
+  const hasPlace = 'project_id' in after || 'area_id' in after
   for (const [label, read, key] of [
+    ['곳', placeName, 'project_id'],
     ['제목', title, 'title'],
     ['담당', owner, 'owner_kind'],
     ['기한', due, 'due_date'],
+    ['중요도', priority, 'priority'],
   ] as const) {
+    if (key === 'project_id' && !hasPlace) continue
+    if (key === 'priority' && !('priority' in after)) continue
     const to = read(after)
     const from = before ? read(before) : null
     if (from === to) continue

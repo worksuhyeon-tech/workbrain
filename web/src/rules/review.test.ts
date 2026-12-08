@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { evidenceUntil, groupByRecord, initRecords, lastAllowed, nextMonday, retentionNote, snoozeText, stateDecisionText, stateStale } from './review'
+import { approvedText, evidenceUntil, groupByRecord, initRecords, lastAllowed, nextMonday, retentionNote, snoozeText, stateDecisionText, stateStale } from './review'
 
 describe('검토 미루기(앱 Snooze·SnoozeSheet)', () => {
   it('다음 주 월요일: 월요일이어도 다음 주, 일요일이면 곧 내일', () => {
@@ -45,6 +45,26 @@ describe('기록별 묶음', () => {
       ['r1', ['a', 'c']],
       ['r2', ['b']],
       [null, ['d']],
+    ])
+  })
+
+  it('승인 알림: 한 곳 · 제안한 곳대로 · 고치기만 · 섞임(DEC-121)', () => {
+    expect(approvedText(2, 0, ['AI 상담 도입'])).toBe('할 일 2개를 ‘AI 상담 도입’에 추가했어요')
+    expect(approvedText(3, 0, ['AI 상담 도입', '정리 안 됨'])).toBe('할 일 3개를 제안한 곳대로 추가했어요')
+    expect(approvedText(0, 1, [])).toBe('후보 1개를 반영했어요')
+    expect(approvedText(2, 1, ['AI 상담 도입'])).toBe('할 일 2개를 추가하고 1개를 바꿨어요')
+  })
+
+  it('Claude 제안은 출처 제목이 같은 것끼리 한 묶음(DEC-121)', () => {
+    const rows = [
+      { id: 'a', src: '회의 메모' },
+      { id: 'b', src: null },
+      { id: 'c', src: '회의 메모' },
+    ]
+    const g = groupByRecord(rows, (r) => (r.src ? { id: null, title: r.src, claude: true } : { id: 'r1', title: '녹음' }))
+    expect(g.map((x) => [x.claude, x.title, x.rows.map((r) => r.id)])).toEqual([
+      [true, '회의 메모', ['a', 'c']],
+      [false, '녹음', ['b']],
     ])
   })
 })

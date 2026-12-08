@@ -45,17 +45,40 @@ export function retentionNote(transcriptExpiresAt: string | null, audio: { reten
   return text || null
 }
 
-/** 기록별 묶음(기록 순서는 처음 나온 후보 순 — 오래된 것부터) */
-export function groupByRecord<T>(rows: T[], recordOf: (r: T) => { id: string | null; title: string }): { id: string | null; title: string; rows: T[] }[] {
-  const groups = new Map<string, { id: string | null; title: string; rows: T[] }>()
+export interface RecordGroup<T> {
+  id: string | null
+  title: string
+  /** Claude 제안 묶음(DEC-121): 기록이 없어 출처 제목으로 묶고, 머리에 'Claude' 칩 */
+  claude: boolean
+  rows: T[]
+}
+
+/** 기록별 묶음(기록 순서는 처음 나온 후보 순 — 오래된 것부터). Claude 제안은 출처 제목이 같은 것끼리 한 묶음 */
+export function groupByRecord<T>(rows: T[], recordOf: (r: T) => { id: string | null; title: string; claude?: boolean }): RecordGroup<T>[] {
+  const groups = new Map<string, RecordGroup<T>>()
   for (const r of rows) {
     const rec = recordOf(r)
-    const key = rec.id ?? '(없음)'
+    const claude = rec.claude === true
+    const key = claude ? `claude:${rec.title}` : (rec.id ?? '(없음)')
     const g = groups.get(key)
     if (g) g.rows.push(r)
-    else groups.set(key, { id: rec.id, title: rec.title, rows: [r] })
+    else groups.set(key, { id: claude ? null : rec.id, title: rec.title, claude, rows: [r] })
   }
   return [...groups.values()]
+}
+
+/** 추가할 곳 고르기의 '제안한 곳대로' 값(DEC-121): 새 할 일마다 제안한 곳(Claude)·연결된 프로젝트(녹음)로 */
+export const PER_ROW = '__per_row'
+export const PER_ROW_LABEL = '제안한 곳대로'
+
+/**
+ * 승인 결과 알림(모두 반영됐을 때). placeNames = 새 할 일들이 들어간 곳 이름(겹침 없이).
+ * 새 할 일과 고치기가 섞이면 '할 일 N개를 추가하고 M개를 바꿨어요'(DEC-121)
+ */
+export function approvedText(newCount: number, changeCount: number, placeNames: string[]): string {
+  if (newCount > 0 && changeCount > 0) return `할 일 ${newCount}개를 추가하고 ${changeCount}개를 바꿨어요`
+  if (newCount === 0) return `후보 ${changeCount}개를 반영했어요`
+  return placeNames.length === 1 ? `할 일 ${newCount}개를 ‘${placeNames[0]}’에 추가했어요` : `할 일 ${newCount}개를 ${PER_ROW_LABEL} 추가했어요`
 }
 
 /** 미루기·지금 검토 결과 알림 */

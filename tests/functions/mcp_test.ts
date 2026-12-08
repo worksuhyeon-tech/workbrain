@@ -1,4 +1,4 @@
-// Claude MCP 커넥터 규칙(FR-21, DEC-116·DEC-120, Design §4.8) 시험. 실행: npx -y deno@2.9.4 test tests/functions/mcp_test.ts
+// Claude MCP 커넥터 규칙(FR-21, DEC-116·DEC-120·DEC-121, Design §4.8) 시험. 실행: npx -y deno@2.9.4 test tests/functions/mcp_test.ts
 // 오늘 = 2026-12-08(화) 서울, 가짜 할 일·곳
 import { assertEquals } from "jsr:@std/assert@1";
 import {
@@ -6,7 +6,10 @@ import {
   bearerOf,
   byDue,
   challengeHeader,
+  changeLines,
   checkAddTask,
+  checkReason,
+  checkSuggestChange,
   dueText,
   findText,
   groupToday,
@@ -16,9 +19,12 @@ import {
   placeMissText,
   placesText,
   protectedResource,
+  refusedText,
   seoulToday,
   serverErrorOf,
   sortPlaces,
+  suggestedChangeText,
+  suggestedTaskText,
   type TaskRow,
   taskLine,
   todayText,
@@ -126,9 +132,9 @@ Deno.test("오늘 할 일 - 앱 오늘 탭 묶음(지연·오늘·팔로업·오
     todayText(g, TODAY),
     [
       "오늘 12/8(화)",
-      "", "지연 1개", "- 할 일 late · 12/6(일) · 01. 보상시스템 개선",
-      "", "오늘 마감 3개", "- 할 일 today1 · 오늘 · 01. 보상시스템 개선 · 높음", "- 할 일 today2 › 할 일 sub · 오늘 · 01. 보상시스템 개선", "- 할 일 today2 · 오늘 · 01. 보상시스템 개선",
-      "", "챙길 팔로업 1개", "- 할 일 follow · 오늘 · 01. 보상시스템 개선 · 팔로업 김대리",
+      "", "지연 1개", "- 할 일 late · 12/6(일) · 01. 보상시스템 개선 [id:late]",
+      "", "오늘 마감 3개", "- 할 일 today1 · 오늘 · 01. 보상시스템 개선 · 높음 [id:today1]", "- 할 일 today2 › 할 일 sub · 오늘 · 01. 보상시스템 개선 [id:sub]", "- 할 일 today2 · 오늘 · 01. 보상시스템 개선 [id:today2]",
+      "", "챙길 팔로업 1개", "- 할 일 follow · 오늘 · 01. 보상시스템 개선 · 팔로업 김대리 [id:follow]",
       "", "오늘 끝낸 할 일 1개",
     ].join("\n"),
   );
@@ -136,15 +142,15 @@ Deno.test("오늘 할 일 - 앱 오늘 탭 묶음(지연·오늘·팔로업·오
 });
 
 Deno.test("할 일 줄 - 정리 안 됨·완료·보류", () => {
-  assertEquals(taskLine(row("a", { project: null, due_date: null }), TODAY), "- 할 일 a · 정리 안 됨");
-  assertEquals(taskLine(row("a", { status: "done" }), TODAY), "- 할 일 a · 오늘 · 01. 보상시스템 개선 · 완료");
-  assertEquals(taskLine(row("a", { due_date: null, held_at: "2026-12-07T00:00:00Z" }), TODAY), "- 할 일 a · 01. 보상시스템 개선 · 회의 때 다시(보류)");
+  assertEquals(taskLine(row("a", { project: null, due_date: null }), TODAY), "- 할 일 a · 정리 안 됨 [id:a]");
+  assertEquals(taskLine(row("a", { status: "done" }), TODAY), "- 할 일 a · 오늘 · 01. 보상시스템 개선 · 완료 [id:a]");
+  assertEquals(taskLine(row("a", { due_date: null, held_at: "2026-12-07T00:00:00Z" }), TODAY), "- 할 일 a · 01. 보상시스템 개선 · 회의 때 다시(보류) [id:a]");
 });
 
 Deno.test("찾기 글 - 넘치면 외 N개, 곳 목록은 기한순", () => {
   const rows = [row("b", { due_date: null }), row("c", { due_date: "2026-12-10" }), row("a", { due_date: "2026-12-09" })].sort(byDue);
   assertEquals(rows.map((t) => t.id), ["a", "c", "b"]);
-  assertEquals(findText(rows.slice(0, 2), TODAY, 3, "'보고'"), "'보고' — 3개\n- 할 일 a · 내일 · 01. 보상시스템 개선\n- 할 일 c · 12/10(목) · 01. 보상시스템 개선\n외 1개 — 더 좁혀 주세요.");
+  assertEquals(findText(rows.slice(0, 2), TODAY, 3, "'보고'"), "'보고' — 3개\n- 할 일 a · 내일 · 01. 보상시스템 개선 [id:a]\n- 할 일 c · 12/10(목) · 01. 보상시스템 개선 [id:c]\n외 1개 — 더 좁혀 주세요.");
   assertEquals(findText([], TODAY, 0, "'없는말'"), "'없는말'에 맞는 할 일이 없어요.");
 });
 
@@ -168,6 +174,8 @@ Deno.test("서버 오류 → 코드와 문구(내용은 담지 않음)", () => {
   assertEquals(serverErrorOf('WB409: archived project').code, "archived_place");
   assertEquals(serverErrorOf('new row violates row-level security policy for table "task"').code, "forbidden");
   assertEquals(serverErrorOf("timeout").code, "server_error");
+  assertEquals(serverErrorOf("WB400: 값 형식이 맞지 않습니다").code, "invalid_input");
+  assertEquals(serverErrorOf("WB403: Claude 연결로만 제안할 수 있습니다").code, "forbidden");
 });
 
 Deno.test("열쇠 - Bearer 꺼내기, 가운데 부분 읽기, 안내 주소", () => {
@@ -192,4 +200,56 @@ Deno.test("열쇠 - Bearer 꺼내기, 가운데 부분 읽기, 안내 주소", (
 Deno.test("서울 오늘 - 자정 넘으면 다음 날", () => {
   assertEquals(seoulToday(new Date("2026-12-07T14:59:00Z")), "2026-12-07");
   assertEquals(seoulToday(new Date("2026-12-07T15:00:00Z")), "2026-12-08");
+});
+
+// ── 검토함 제안(DEC-121) ──
+
+const TASK = "0b8c3d0e-1f2a-4b3c-8d4e-5f6a7b8c9d0e";
+
+Deno.test("제안 근거·출처 - 근거는 꼭, 길이, 출처 비면 서버 기본값", () => {
+  assertEquals(checkReason("  32:10 초안은 금요일까지 ", undefined), { ok: true, reason: "32:10 초안은 금요일까지", source: null });
+  assertEquals(checkReason("근거", "  AI 상담 도입 회의 메모 "), { ok: true, reason: "근거", source: "AI 상담 도입 회의 메모" });
+  assertEquals(checkReason(" ", "출처").ok, false);
+  assertEquals(checkReason("가".repeat(201), undefined).ok, false);
+  assertEquals(checkReason("근거", "가".repeat(101)).ok, false);
+});
+
+Deno.test("고치기 제안 칸 - 바꿀 칸만, 기한·담당은 묶음, 번호·빈 제안 거절", () => {
+  assertEquals(checkSuggestChange({ task_id: TASK, due_date: "2026-12-15", priority: 1 }), {
+    ok: true, after: { due_date: "2026-12-15", due_time: null, due_text: null, due_ambiguous: false, priority: 1 },
+  });
+  assertEquals(checkSuggestChange({ task_id: TASK, due_text: "다음 주" }), {
+    ok: true, after: { due_date: null, due_time: null, due_text: "다음 주", due_ambiguous: true },
+  });
+  assertEquals(checkSuggestChange({ task_id: TASK, person: "나" }), { ok: true, after: { owner_kind: "me" } });
+  assertEquals(checkSuggestChange({ task_id: TASK, person: " 구매 담당 " }), { ok: true, after: { owner_kind: "other", assignee: "구매 담당" } });
+  // 곳만 바꾸는 제안은 칸이 비어도 통과(곳은 부르는 쪽이 찾아서 더함)
+  assertEquals(checkSuggestChange({ task_id: TASK, place: "AI 상담" }), { ok: true, after: {} });
+  assertEquals(checkSuggestChange({ task_id: TASK }).ok, false);
+  assertEquals(checkSuggestChange({ task_id: "할 일 a", title: "x" }).ok, false);
+  assertEquals(checkSuggestChange({ task_id: TASK, title: "  " }).ok, false);
+  assertEquals(checkSuggestChange({ task_id: TASK, due_time: "15:00" }).ok, false);
+  assertEquals(checkSuggestChange({ task_id: TASK, due_date: "2026-12-15", due_text: "다음 주" }).ok, false);
+  assertEquals(checkSuggestChange({ task_id: TASK, priority: 5 }).ok, false);
+});
+
+Deno.test("제안 결과 글 - 새 할 일·고치기·거절 코드", () => {
+  const a = checkAddTask({ title: "상담 시나리오 초안 공유", due_date: "2026-12-11" });
+  if (!a.ok) throw new Error("칸 검사 실패");
+  assertEquals(suggestedTaskText(a.fields, places[0], TODAY), "검토함에 넣었어요 · '상담 시나리오 초안 공유' · 곳 제안 01. 보상시스템 개선 · 12/11(금) — 앱 검토함에서 승인하면 할 일이 돼요.");
+  const before = { title: "개인정보 검토 요청", due_date: "2026-12-10", due_time: null, due_ambiguous: false, due_text: null, owner_kind: "me", assignee: null, priority: 2, project_id: null, area_id: null };
+  const after = { ...before, due_date: "2026-12-14", priority: 1, project_id: "p1" };
+  const lines = changeLines(before, after, { before: "정리 안 됨", after: "01. 보상시스템 개선" }, TODAY);
+  assertEquals(lines, ["곳 정리 안 됨 → 01. 보상시스템 개선", "기한 12/10(목) → 12/14(월)", "중요도 보통 → 높음"]);
+  assertEquals(
+    suggestedChangeText("개인정보 검토 요청", lines),
+    "검토함에 고치기 제안을 넣었어요 · '개인정보 검토 요청' — 곳 정리 안 됨 → 01. 보상시스템 개선 · 기한 12/10(목) → 12/14(월) · 중요도 보통 → 높음. 앱에서 승인해야 바뀌어요.",
+  );
+  assertEquals(changeLines(before, { ...before, owner_kind: "other", assignee: "구매 담당", due_date: null, due_text: "다음 주", due_ambiguous: true }, { before: "정리 안 됨", after: "정리 안 됨" }, TODAY),
+    ["기한 12/10(목) → '다음 주'", "담당 나 → 팔로업 구매 담당"]);
+  // 시각 표기가 달라도 같은 순간이면 바뀐 것으로 보지 않음
+  assertEquals(changeLines({ ...before, due_time: "2026-12-10T06:00:00+00:00" }, { ...before, due_time: "2026-12-10T15:00:00+09:00" }, { before: "a", after: "a" }, TODAY), []);
+  assertEquals(refusedText("pending-exists").code, "pending_exists");
+  assertEquals(refusedText("no-change").text.includes("넣지 않았어요"), true);
+  assertEquals(refusedText("이상한 값").code, "이상한 값");
 });
