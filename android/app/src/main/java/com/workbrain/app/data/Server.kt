@@ -1,6 +1,16 @@
 package com.workbrain.app.data
 
+import android.util.Log
+import com.workbrain.app.BuildConfig
 import com.workbrain.app.Supa
+import com.workbrain.app.more.ClaudeConnection
+import com.workbrain.app.more.ClaudeLink
+import com.workbrain.app.more.McpCall
+import io.github.jan.supabase.annotations.SupabaseInternal
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.encodeURLParameter
+import io.ktor.http.isSuccess
 import com.workbrain.app.record.TranscriptText
 import com.workbrain.app.tasks.ApprovedNotes
 import com.workbrain.app.tasks.BriefMemory
@@ -1059,7 +1069,58 @@ object Server {
                 }
             }.decodeList<ApprovedNotesRow>().map { it.toNotes() }
     }
+
+    // ── Claude 연결(FR-21, DEC-116·DEC-120, Design §4.8.4): 허락·끊기는 Supabase Auth OAuth 서버, 마지막 사용은 접근 기록(0048 mcp_call) ──
+    // 로그인 라이브러리(supabase-kt 3.1.4)에는 OAuth 허락 목록 함수가 없어 웹(supabase-js)과 같은 REST 길을 직접 부른다
+
+    suspend fun claudeConnection(): ClaudeConnection {
+        val grants = planJson.decodeFromString(ListSerializer(OAuthGrantRow.serializer()), authUserRequest(HttpMethod.Get, "user/oauth/grants"))
+        // 마지막 사용은 덧붙는 정보라 못 읽어도 연결 상태는 보여 준다
+        val last = runCatching {
+            db.from("mcp_call").select(Columns.list("called_at", "tool")) {
+                order("called_at", Order.DESCENDING)
+                limit(1)
+            }.decodeList<McpCallRow>().firstOrNull()
+        }.onFailure { Log.w(LoginWait.TAG, "load mcp_call failed: ${it.javaClass.simpleName}") }.getOrNull()
+        return ClaudeConnection(
+            grantedAt = grants.firstOrNull { it.client.id == ClaudeLink.CLIENT_ID }?.grantedAt,
+            lastCall = last?.let { McpCall(it.calledAt, it.tool) },
+        )
+    }
+
+    /** 연결 끊기: 그 앱의 허락·세션·새로 고침 열쇠를 지운다 → 함수 `mcp`가 다음 호출부터 401 */
+    suspend fun claudeDisconnect() {
+        authUserRequest(HttpMethod.Delete, "user/oauth/grants?client_id=${ClaudeLink.CLIENT_ID.encodeURLParameter()}")
+    }
+
+    /** 로그인 서버(/auth/v1)의 본인 전용 길. 이 길은 LoginWait 고리가 열쇠를 바꿔 달지 않아 여기서 사용자 열쇠를 단다 */
+    @OptIn(SupabaseInternal::class)
+    private suspend fun authUserRequest(method: HttpMethod, path: String): String {
+        val token = LoginWait.awaitUserToken(Supa.client.auth.sessionStatus) ?: throw IllegalStateException("not signed in")
+        val res = Supa.client.httpClient.request("${BuildConfig.SUPABASE_URL}/auth/v1/$path") {
+            this.method = method
+            headers[HttpHeaders.Authorization] = "Bearer $token"
+            headers["apikey"] = BuildConfig.SUPABASE_KEY
+        }
+        if (!res.status.isSuccess()) {
+            Log.w(LoginWait.TAG, "${res.status.value} /auth/v1/${path.substringBefore('?')}")
+            throw IllegalStateException("auth ${res.status.value}")
+        }
+        return res.bodyAsText()
+    }
 }
+
+@Serializable private data class OAuthGrantRow(
+    val client: OAuthClientRow,
+    @SerialName("granted_at") val grantedAt: String,
+)
+
+@Serializable private data class OAuthClientRow(val id: String)
+
+@Serializable private data class McpCallRow(
+    @SerialName("called_at") val calledAt: String,
+    val tool: String,
+)
 
 @Serializable private data class CalendarLinkRow(
     @SerialName("connected_at") val connectedAt: String? = null,

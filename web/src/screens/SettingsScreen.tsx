@@ -2,19 +2,17 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { PageHead } from '../components/AppShell'
 import { useToast } from '../components/Toast'
-import { CARD } from '../components/ui'
+import { ClaudeSection } from '../components/ClaudeSection'
+import { BTN_GHOST, BTN_PRIMARY, CARD, PILL } from '../components/ui'
 import { connectUrl, disconnectCalendar } from '../data/calendar'
 import { CalendarStore, useCalendar } from '../lib/calendarStore'
 import { cn } from '../lib/cn'
 import { connectResultText, returnTarget } from '../rules/calendar'
 
 const MD = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' })
-const PILL = 'rounded-full px-2.5 py-[3px] text-xs font-bold whitespace-nowrap'
-const PRIMARY = 'h-9 rounded-full bg-primary px-5 text-sm font-semibold text-on-primary hover:bg-primary-hover disabled:opacity-60'
-const GHOST = 'h-9 rounded-full px-4 text-sm font-semibold text-muted hover:bg-surface hover:text-ink disabled:opacity-60'
 
 /**
- * 설정(목업 workbrain-settings.html). PC 웹은 지금 '구글 캘린더'만 — 사용량·동의·회의록 지침·메일 발송은 휴대폰 앱 더보기에서.
+ * 설정(목업 workbrain-settings.html). PC 웹은 지금 '구글 캘린더'·'Claude 연결'만 — 사용량·동의·회의록 지침·메일 발송은 휴대폰 앱 더보기에서.
  * 구글 캘린더(FR-24a, Design §3.16): [연결] → 서버가 만든 Google 허락 주소로 이동 → 허락 뒤 이 화면으로 ?calendar=결과를 붙여 돌아온다
  */
 export function SettingsScreen({ email }: { email: string }) {
@@ -90,7 +88,7 @@ export function SettingsScreen({ email }: { email: string }) {
             <>
               <span className={cn(PILL, 'bg-good-soft text-good')}>연결됨</span>
               <span className="min-w-[200px] flex-1 text-body">{[email, '기본 캘린더', since].filter(Boolean).join(' · ')}</span>
-              <button type="button" disabled={busy} onClick={() => void disconnect()} className={GHOST}>
+              <button type="button" disabled={busy} onClick={() => void disconnect()} className={BTN_GHOST}>
                 연결 끊기
               </button>
             </>
@@ -99,7 +97,7 @@ export function SettingsScreen({ email }: { email: string }) {
             <>
               <span className={cn(PILL, 'bg-crit-soft text-crit')}>연결이 끊겼어요</span>
               <span className="min-w-[200px] flex-1 text-body">Google 쪽에서 권한이 취소됐어요. 다시 연결해 주세요.</span>
-              <button type="button" disabled={busy} onClick={() => void connect()} className={PRIMARY}>
+              <button type="button" disabled={busy} onClick={() => void connect()} className={BTN_PRIMARY}>
                 다시 연결
               </button>
             </>
@@ -108,7 +106,7 @@ export function SettingsScreen({ email }: { email: string }) {
             <>
               <span className={cn(PILL, 'border border-border bg-card text-muted')}>연결 안 됨</span>
               <span className="min-w-[200px] flex-1 text-body">연결하면 오늘 일정 카드와 할 일의 [캘린더에도 넣기]가 켜져요.</span>
-              <button type="button" disabled={busy} onClick={() => void connect()} className={PRIMARY}>
+              <button type="button" disabled={busy} onClick={() => void connect()} className={BTN_PRIMARY}>
                 {busy ? '여는 중…' : '연결'}
               </button>
             </>
@@ -123,6 +121,8 @@ export function SettingsScreen({ email }: { email: string }) {
           <li>연결 열쇠는 서버에 암호화해 두고, 화면에는 보이지 않아요. 앱과 웹이 같은 연결을 함께 써요.</li>
         </ul>
       </section>
+
+      <ClaudeSection onToast={toast.show} />
 
       <div className={cn(CARD, 'px-4 py-6 text-center text-sm text-muted')}>
         사용량·동의·회의록 지침·메일 발송 설정은 아직 PC 웹에 없어요. 휴대폰 앱의 더보기에서 써 주세요.

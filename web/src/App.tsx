@@ -1,6 +1,9 @@
+import { useEffect, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AppShell } from './components/AppShell'
 import { useAuth } from './lib/session'
+import { clearConsentReturn, CONSENT_PATH, peekConsentReturn } from './rules/claude'
+import { ConsentScreen } from './screens/ConsentScreen'
 import { LoginScreen } from './screens/LoginScreen'
 import { ProjectsScreen } from './screens/ProjectsScreen'
 import { RecordDetailScreen } from './screens/RecordDetailScreen'
@@ -12,9 +15,19 @@ import { TodayScreen } from './screens/TodayScreen'
 
 export function App() {
   const auth = useAuth()
+  // Claude 허락 화면에서 로그인하고 첫 주소로 돌아왔으면 허락 화면으로 다시 보낸다(DEC-116). 처음 한 번만 읽는다
+  const [consentReturn] = useState(() => peekConsentReturn(window.sessionStorage, window.location.origin))
+  useEffect(() => {
+    if (auth.kind !== 'signedIn' || !consentReturn) return
+    clearConsentReturn(window.sessionStorage)
+    window.location.replace(consentReturn)
+  }, [auth.kind, consentReturn])
 
   // 저장된 로그인을 다 읽기 전에는 아무 화면도 서버를 부르지 않는다(lib/session.ts)
   if (auth.kind === 'loading') return <div className="grid min-h-screen place-items-center text-sm text-muted">불러오는 중…</div>
+  if (auth.kind === 'signedIn' && consentReturn) return <div className="grid min-h-screen place-items-center text-sm text-muted">Claude 연결로 돌아가는 중…</div>
+  // Claude 연결 허락은 앱 틀(메뉴) 없이 로그인 화면과 같은 2패널(목업 workbrain-oauth-consent.html)
+  if (window.location.pathname === CONSENT_PATH) return <ConsentScreen signedIn={auth.kind === 'signedIn'} />
   if (auth.kind === 'signedOut') return <LoginScreen />
 
   return (

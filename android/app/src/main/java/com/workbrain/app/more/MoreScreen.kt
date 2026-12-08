@@ -234,6 +234,10 @@ private fun MoreMenu(openedPage: MorePage?, onOpen: (MorePage) -> Unit) {
         SectionLabel("구글 캘린더")
         CalendarSection()
 
+        // Claude 연결(FR-21, DEC-120 ④): 목업 설정 순서처럼 구글 캘린더 다음
+        SectionLabel("Claude 연결")
+        ClaudeSection()
+
         SectionLabel("앱 정보")
         WbCard {
             InfoRow("버전", BuildConfig.VERSION_NAME, null)

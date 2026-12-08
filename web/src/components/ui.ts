@@ -11,3 +11,8 @@ export const TONE_CHIP: Record<Tone, string> = {
   info: 'bg-info-soft text-info',
   mute: 'border border-border bg-surface text-muted',
 }
+
+/** 설정 화면 상태 알약·단추(목업 .pill·.btn.primary·.btn.ghost) — 구글 캘린더·Claude 연결 칸이 같이 쓴다 */
+export const PILL = 'rounded-full px-2.5 py-[3px] text-xs font-bold whitespace-nowrap'
+export const BTN_PRIMARY = 'h-9 rounded-full bg-primary px-5 text-sm font-semibold text-on-primary hover:bg-primary-hover disabled:opacity-60'
+export const BTN_GHOST = 'h-9 rounded-full px-4 text-sm font-semibold text-muted hover:bg-surface hover:text-ink disabled:opacity-60'
