@@ -2,6 +2,7 @@ import { supabase } from '../lib/supabase'
 import { uniquePeople } from '../rules/people'
 import type { Place } from '../rules/place'
 import { KIND_TASK, type SearchRow } from '../rules/search'
+import { taskSources, type ClaudeAdd, type SrcRevision } from '../rules/source'
 import { newTaskFields } from '../rules/tasks'
 import type { AreaRow, ProjectRow, TaskEdit, TaskRow, TaskSource } from './types'
 
@@ -11,7 +12,8 @@ import type { AreaRow, ProjectRow, TaskEdit, TaskRow, TaskSource } from './types
  */
 
 const TASK_WITH_PLACE = '*,project(name,archived_at),area(name,archived_at)'
-const SOURCE_COLUMNS = 'task_id,approval_event(change_proposal(analysis_run(transcript_version(source_record(id,title,occurred_at,ingested_at)))))'
+const SOURCE_COLUMNS =
+  'task_id,approval_event(change_proposal(origin,source_title,created_at,analysis_run(transcript_version(source_record(id,title,occurred_at,ingested_at)))))'
 
 // 같은 칸 안은 이름순(사용자가 '01. …'처럼 번호로 순서를 정함, DEC-65). 한글 사전 순서
 const byName = new Intl.Collator('ko').compare
@@ -49,34 +51,20 @@ export async function loadPlaces(): Promise<Place[]> {
   ]
 }
 
-interface SrcRevision {
-  task_id: string
-  approval_event: {
-    change_proposal: { analysis_run: { transcript_version: { source_record: { id: string; title: string | null; occurred_at: string | null; ingested_at: string | null } | null } | null } | null } | null
-  } | null
-}
-
-/** 할 일 → 출처 한 줄. AI 승인으로 생긴 할 일만 있고 나머지는 직접 추가. 보조 정보라 못 읽으면 빈 목록 */
+/** 할 일 → 출처 한 줄(rules/source, DEC-123). 보조 정보라 못 읽으면 그 부분은 빈 목록(→ 직접 추가) */
 export async function loadSources(): Promise<Map<string, TaskSource>> {
-  const r = await supabase.from('task_revision').select(SOURCE_COLUMNS).eq('actor', 'ai-approved')
-  if (r.error) {
-    console.warn('load task sources failed', r.error)
-    return new Map()
-  }
-  const out = new Map<string, TaskSource>()
-  for (const x of r.data as unknown as SrcRevision[]) {
-    const rec = x.approval_event?.change_proposal?.analysis_run?.transcript_version?.source_record
-    if (!rec) continue
-    const at = rec.occurred_at ?? rec.ingested_at
-    const day = at ? new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' }).formatToParts(new Date(at)) : null
-    const md = day ? `${day.find((p) => p.type === 'month')?.value}/${day.find((p) => p.type === 'day')?.value}` : null
-    // 목업 표기: 'AI 제안 승인 · IT 개발팀 통화 10/14'
-    out.set(x.task_id, { label: `AI 제안 승인 · ${rec.title ?? '기록'}${md ? ` ${md}` : ''}`, recordId: rec.id })
-  }
-  return out
+  const [revisions, adds] = await Promise.all([
+    supabase.from('task_revision').select(SOURCE_COLUMNS).eq('actor', 'ai-approved'),
+    supabase.from('mcp_call').select('task_id,called_at').eq('tool', 'add_task').eq('ok', true).not('task_id', 'is', null),
+  ])
+  if (revisions.error) console.warn('load task sources failed', revisions.error)
+  if (adds.error) console.warn('load claude adds failed', adds.error)
+  return taskSources(
+    revisions.error ? [] : (revisions.data as unknown as SrcRevision[]),
+    adds.error ? [] : (adds.data as ClaudeAdd[]),
+  )
 }
 
-/** 사용자가 직접 만드는 새 할 일. 만든 할 일 ID를 돌려준다(캘린더에도 넣을 때). 아카이브된 곳은 서버가 WB409로 막는다 */
 export async function createTask(fields: Record<string, unknown>): Promise<string> {
   return must<{ id: string }>(await supabase.from('task').insert(fields).select('id').single(), 'create task').id
 }

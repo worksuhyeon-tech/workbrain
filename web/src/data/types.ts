@@ -51,7 +51,7 @@ export interface AreaRow {
   archived_at: string | null
 }
 
-/** 할 일 출처 한 줄('AI 제안 승인 · 회의 이름 10/14')과 그 기록. 없으면 직접 추가 */
+/** 할 일 출처 한 줄('AI 제안 승인 · 회의 이름 10/14'·'Claude 제안 승인 · 제목 12/8'·'Claude로 추가 · 12/8', rules/source)과 그 기록(녹음 제안만). 없으면 직접 추가 */
 export interface TaskSource {
   label: string
   recordId: string | null

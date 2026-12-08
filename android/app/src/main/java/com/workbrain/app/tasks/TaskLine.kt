@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.workbrain.app.data.DIRECT_SOURCE
 import com.workbrain.app.data.Place
 import com.workbrain.app.data.PlaceType
 import com.workbrain.app.data.TaskRow
@@ -201,7 +202,7 @@ fun TaskLine(
                     }
                 }
                 Text(
-                    source ?: "직접 추가", fontSize = 12.sp, color = Wb.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    source ?: DIRECT_SOURCE, fontSize = 12.sp, color = Wb.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     textDecoration = if (t.done) TextDecoration.LineThrough else null,
                 )
             }

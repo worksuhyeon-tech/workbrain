@@ -5,6 +5,7 @@ import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
+import io.github.jan.supabase.postgrest.query.filter.FilterOperator
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.SerialName
@@ -118,8 +119,8 @@ data class LinkedRecord(val projectId: String, val record: RecordBrief) {
 private const val RECORD_BRIEF_COLUMNS = "id,title,channel,occurred_at,ingested_at,audio_asset(duration_sec)"
 
 /**
- * 할 일 출처: 줄에 보이는 한 줄('AI 제안 승인 · 회의 이름 10/14')과 그 기록.
- * 기록은 받는 사람 고르기 칩(그 기록의 참석자·화자, DEC-77)에 쓴다
+ * 할 일 출처: 줄에 보이는 한 줄('AI 제안 승인 · 회의 이름 10/14'·'Claude 제안 승인 · 제목 12/8'·'Claude로 추가 · 12/8', DEC-123)과 그 기록.
+ * 기록(녹음 제안만)은 받는 사람 고르기 칩(그 기록의 참석자·화자, DEC-77)에 쓴다
  */
 data class TaskSource(val label: String, val recordId: String?)
 
@@ -137,7 +138,7 @@ data class ParaData(
     val resources: List<ResourceRow>,
     val links: List<ResourceLinkRow>,
     val tasks: List<TaskRow>,
-    /** 할 일 → 출처(AI 제안 승인이면 그 기록). 없으면 직접 추가 */
+    /** 할 일 → 출처(taskSources). 없으면 직접 추가 */
     val sources: Map<String, TaskSource>,
     /** 프로젝트에 연결된 기록(확정된 기록 전체 연결만) */
     val recordLinks: List<LinkedRecord> = emptyList(),
@@ -205,16 +206,54 @@ data class ParaData(
     }
 }
 
-// 할 일 출처: 승인 이력(task_revision, actor=ai-approved) → 승인 → 후보 → 분석 → 전사 → 기록
-@Serializable private data class SrcRecord(val id: String? = null, val title: String? = null, @SerialName("occurred_at") val occurredAt: String? = null, @SerialName("ingested_at") val ingestedAt: String? = null)
-@Serializable private data class SrcTranscript(@SerialName("source_record") val record: SrcRecord? = null)
-@Serializable private data class SrcRun(@SerialName("transcript_version") val transcript: SrcTranscript? = null)
-@Serializable private data class SrcProposal(@SerialName("analysis_run") val run: SrcRun? = null)
-@Serializable private data class SrcEvent(@SerialName("change_proposal") val proposal: SrcProposal? = null)
-@Serializable private data class SrcRevision(@SerialName("task_id") val taskId: String, @SerialName("approval_event") val event: SrcEvent? = null)
+// 할 일 출처: 승인 이력(task_revision, actor=ai-approved) → 승인 → 제안(녹음 제안이면 → 분석 → 전사 → 기록)
+@Serializable internal data class SrcRecord(val id: String? = null, val title: String? = null, @SerialName("occurred_at") val occurredAt: String? = null, @SerialName("ingested_at") val ingestedAt: String? = null)
+@Serializable internal data class SrcTranscript(@SerialName("source_record") val record: SrcRecord? = null)
+@Serializable internal data class SrcRun(@SerialName("transcript_version") val transcript: SrcTranscript? = null)
+@Serializable internal data class SrcProposal(
+    val origin: String = "analysis",
+    @SerialName("source_title") val sourceTitle: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("analysis_run") val run: SrcRun? = null,
+)
+@Serializable internal data class SrcEvent(@SerialName("change_proposal") val proposal: SrcProposal? = null)
+@Serializable internal data class SrcRevision(@SerialName("task_id") val taskId: String, @SerialName("approval_event") val event: SrcEvent? = null)
+/** Claude가 바로 넣은 할 일(접근 기록 mcp_call의 add_task 성공 줄, 하위 할 일은 상위만 남음) */
+@Serializable internal data class ClaudeAdd(@SerialName("task_id") val taskId: String, @SerialName("called_at") val calledAt: String)
 
 private const val SOURCE_COLUMNS =
-    "task_id,approval_event(change_proposal(analysis_run(transcript_version(source_record(id,title,occurred_at,ingested_at)))))"
+    "task_id,approval_event(change_proposal(origin,source_title,created_at,analysis_run(transcript_version(source_record(id,title,occurred_at,ingested_at)))))"
+
+const val DIRECT_SOURCE = "직접 추가"
+private val seoulZone = ZoneId.of("Asia/Seoul")
+
+/** 서울 날짜 'M/D'. 없거나 깨졌으면 null */
+private fun mdOf(iso: String?): String? = iso?.let {
+    runCatching { OffsetDateTime.parse(it).atZoneSameInstant(seoulZone).let { z -> "${z.monthValue}/${z.dayOfMonth}" } }.getOrNull()
+}
+
+private fun withDay(label: String, md: String?) = if (md != null) "$label $md" else label
+
+/**
+ * 할 일 → 출처 한 줄(웹 rules/source.ts와 같은 규칙, DEC-123).
+ * 검토함에서 승인한 제안 > Claude가 바로 넣음 > 직접 추가 순서. 승인은 나중 것이 이긴다(이력은 쌓인 순서로 온다)
+ */
+internal fun taskSources(revisions: List<SrcRevision>, claudeAdds: List<ClaudeAdd>): Map<String, TaskSource> {
+    val out = LinkedHashMap<String, TaskSource>()
+    claudeAdds.forEach { a -> out[a.taskId] = TaskSource(mdOf(a.calledAt)?.let { "Claude로 추가 · $it" } ?: "Claude로 추가", null) }
+    revisions.forEach { r ->
+        val p = r.event?.proposal ?: return@forEach
+        if (p.origin == "claude") {
+            // 녹음 기록이 없어 눌러 열 기록도 없다. 날짜는 Claude가 제안한 날
+            out[r.taskId] = TaskSource(withDay("Claude 제안 승인 · ${p.sourceTitle?.ifBlank { null } ?: "Claude 대화"}", mdOf(p.createdAt)), null)
+            return@forEach
+        }
+        val rec = p.run?.transcript?.record ?: return@forEach
+        // 목업 표기: 'AI 제안 승인 · IT 개발팀 통화 10/14'
+        out[r.taskId] = TaskSource(withDay("AI 제안 승인 · ${rec.title ?: "기록"}", mdOf(rec.occurredAt ?: rec.ingestedAt)), rec.id)
+    }
+    return out
+}
 
 // 기록↔프로젝트 연결(0032): 확정된 것만 읽고, 기록 전체 연결(item_ref.scope = record)만 쓴다(항목 단위 AI 연결은 FR-06 때)
 @Serializable private data class RecordLinkRow(
@@ -235,7 +274,6 @@ private fun durationOf(audio: JsonElement?): Int? {
 
 object Para {
     private val db get() = Supa.client
-    private val seoul = ZoneId.of("Asia/Seoul")
 
     // 같은 칸 안은 이름순(사용자가 '01. …'처럼 번호를 붙여 순서를 정할 수 있게, DEC-65). 한글 사전 순서
     private val byName = Collator.getInstance(Locale.KOREAN)
@@ -303,19 +341,19 @@ object Para {
             put("p_record_id", recordId); put("p_from_project_id", fromProjectId); put("p_to_project_id", toProjectId)
         }).decodeAs<JsonPrimitive>().content
 
-    /** 할 일 → 출처 한 줄(오늘·프로젝트 화면 공용). AI 승인으로 생긴 할 일만 있고, 나머지는 직접 추가 */
-    suspend fun sources(): Map<String, TaskSource> =
-        db.from("task_revision").select(Columns.raw(SOURCE_COLUMNS)) { filter { eq("actor", "ai-approved") } }
+    /** 할 일 → 출처 한 줄(오늘·프로젝트 화면 공용, taskSources). 보조 정보라 Claude 접근 기록을 못 읽으면 승인 출처만 */
+    suspend fun sources(): Map<String, TaskSource> = coroutineScope {
+        val adds = async {
+            runCatching {
+                db.from("mcp_call").select(Columns.raw("task_id,called_at")) {
+                    filter { eq("tool", "add_task"); eq("ok", true); filterNot("task_id", FilterOperator.IS, "null") }
+                }.decodeList<ClaudeAdd>()
+            }.getOrDefault(emptyList())
+        }
+        val revisions = db.from("task_revision").select(Columns.raw(SOURCE_COLUMNS)) { filter { eq("actor", "ai-approved") } }
             .decodeList<SrcRevision>()
-            .mapNotNull { r ->
-                val rec = r.event?.proposal?.run?.transcript?.record ?: return@mapNotNull null
-                val day = (rec.occurredAt ?: rec.ingestedAt)?.let {
-                    runCatching { OffsetDateTime.parse(it).atZoneSameInstant(seoul).let { z -> "${z.monthValue}/${z.dayOfMonth}" } }.getOrNull()
-                }
-                // 목업 표기: 'AI 제안 승인 · IT 개발팀 통화 10/14'
-                r.taskId to TaskSource("AI 제안 승인 · ${rec.title ?: "기록"}${day?.let { " $it" } ?: ""}", rec.id)
-            }
-            .toMap()
+        taskSources(revisions, adds.await())
+    }
 
     /** '오늘'의 할 일 고치기 서랍에서 고를 곳(보관되지 않은 프로젝트·반복실행) */
     suspend fun places(): List<Place> = coroutineScope {

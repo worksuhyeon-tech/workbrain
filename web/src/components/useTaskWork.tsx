@@ -7,6 +7,7 @@ import { TaskDeletes, useDeleteFailure } from '../lib/taskDeletes'
 import { askText, calendarFailText, type CalendarIntent } from '../rules/calendar'
 import { seoulToday } from '../rules/dates'
 import type { Place } from '../rules/place'
+import { DIRECT_SOURCE } from '../rules/source'
 import { parseSubtask, subCountOf, subtaskOrder, subtasksOf, toEdit } from '../rules/subtasks'
 import { deletedText, movedManyText, needsMove, placeFields, UNSORTED } from '../rules/tasks'
 import { CalendarAskDialog } from './CalendarCards'
@@ -276,7 +277,7 @@ export function useTaskWork({
       <div key={t.id}>
         <TaskLine
           t={t}
-          source={sources.get(t.id)?.label ?? '직접 추가'}
+          source={sources.get(t.id)?.label ?? DIRECT_SOURCE}
           showPlace={opts.showPlace}
           parentTitle={t.parent_id ? (byId.get(t.parent_id)?.title ?? '상위 할 일') : null}
           sub={subCountOf(kids)}
