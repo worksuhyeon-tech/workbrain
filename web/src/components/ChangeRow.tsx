@@ -19,12 +19,13 @@ export function ChangeRow({ p, placeName }: { p: Pick<ProposalRow, 'before_json'
         {p.status === 'approved' && <span className={cn(CHIP, TONE_CHIP.good)}>반영됨</span>}
         {p.status === 'rejected' && <span className={cn(CHIP, TONE_CHIP.mute)}>버림</span>}
       </div>
+      {/* 바뀐 칸: 취소선 그은 전 값 → 진한 후 값(DEC-124 ②). 초록 알약은 화면에 많아져서 쓰지 않는다(12/13 사용자) */}
       {lines.map((l) => (
         <div key={l.label} className="mt-1 flex flex-wrap items-center gap-2 text-[13px]">
           <span className="w-11 text-muted">{l.label}</span>
           {l.from != null && <s className="text-muted">{l.from}</s>}
           {l.from != null && <span className="text-muted">→</span>}
-          <span className={cn(CHIP, TONE_CHIP.good)}>{l.to}</span>
+          <span className="font-semibold text-ink">{l.to}</span>
         </div>
       ))}
       {p.rationale.trim() && <p className="mt-1 truncate text-[13px] text-muted">“{p.rationale}”</p>}

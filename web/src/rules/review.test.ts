@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { approvedText, evidenceUntil, groupByRecord, initRecords, lastAllowed, nextMonday, retentionNote, snoozeText, stateDecisionText, stateStale } from './review'
+import { approveButtonText, approvedText, changesOnly, evidenceUntil, groupByRecord, initRecords, lastAllowed, nextMonday, retentionNote, snoozeText, stateDecisionText, stateStale } from './review'
 
 describe('검토 미루기(앱 Snooze·SnoozeSheet)', () => {
   it('다음 주 월요일: 월요일이어도 다음 주, 일요일이면 곧 내일', () => {
@@ -53,6 +53,14 @@ describe('기록별 묶음', () => {
     expect(approvedText(3, 0, ['AI 상담 도입', '정리 안 됨'])).toBe('할 일 3개를 제안한 곳대로 추가했어요')
     expect(approvedText(0, 1, [])).toBe('후보 1개를 반영했어요')
     expect(approvedText(2, 1, ['AI 상담 도입'])).toBe('할 일 2개를 추가하고 1개를 바꿨어요')
+  })
+  it('아래 줄: 고치기만 고르면 추가할 곳 숨김·반영 버튼, 새 할 일이 섞이면 그대로(DEC-124)', () => {
+    expect(changesOnly(0, 1, true)).toBe(true)
+    expect(changesOnly(1, 2, true)).toBe(false)
+    expect(changesOnly(0, 0, true)).toBe(false)
+    expect(changesOnly(0, 0, false)).toBe(true)
+    expect(approveButtonText(true, 1)).toBe('선택한 항목 반영 (1)')
+    expect(approveButtonText(false, 3)).toBe('선택한 할 일 추가 (3)')
   })
 
   it('Claude 제안은 출처 제목이 같은 것끼리 한 묶음(DEC-121)', () => {

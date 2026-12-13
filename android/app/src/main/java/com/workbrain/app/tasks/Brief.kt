@@ -4,6 +4,7 @@ import com.workbrain.app.data.LinkedRecord
 import com.workbrain.app.data.Place
 import com.workbrain.app.data.TaskRow
 import com.workbrain.app.ui.SEOUL
+import com.workbrain.app.ui.monthDayLabel
 import java.security.MessageDigest
 import java.time.Duration
 import java.time.Instant
@@ -54,10 +55,6 @@ val BriefLink.place: Place? get() = when (this) {
     else -> null
 }
 
-private fun monthDay(iso: String?): String? = iso?.let {
-    runCatching { OffsetDateTime.parse(it).atZoneSameInstant(SEOUL).toLocalDate() }.getOrNull()
-        ?: runCatching { LocalDate.parse(it.take(10)) }.getOrNull()
-}?.let { "${it.monthValue}/${it.dayOfMonth}" }
 
 /**
  * 짐작 순서: ① 기억한 것(같은 제목에 고른 곳·브리핑 안 함) → ② 같은 제목 지난 기록이 이어진 프로젝트(가장 최근 기록)
@@ -187,7 +184,7 @@ fun briefNotes(records: List<LinkedRecord>, approved: List<ApprovedNotes>): Pair
     val byRecord = approved.associateBy { it.recordId }
     val meetings = records.sortedByDescending { it.at.orEmpty() }.mapNotNull { r -> byRecord[r.recordId]?.let { r to it } }
     fun note(r: LinkedRecord, text: String) =
-        BriefNote(text, r.recordId, r.title, listOfNotNull(monthDay(r.at), r.title).joinToString(" "))
+        BriefNote(text, r.recordId, r.title, listOfNotNull(monthDayLabel(r.at), r.title).joinToString(" "))
     val open = meetings.firstOrNull()?.let { (r, n) -> n.openQuestions.map { note(r, it) } }.orEmpty()
     val dec = meetings.take(BRIEF_DECISION_MEETINGS).flatMap { (r, n) -> n.decisions.map { note(r, it) } }
     return open to dec

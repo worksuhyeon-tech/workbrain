@@ -81,6 +81,19 @@ export function approvedText(newCount: number, changeCount: number, placeNames: 
   return placeNames.length === 1 ? `할 일 ${newCount}개를 ‘${placeNames[0]}’에 추가했어요` : `할 일 ${newCount}개를 ${PER_ROW_LABEL} 추가했어요`
 }
 
+/**
+ * 아래 줄을 '고치기만' 모양으로 둘지(DEC-124 ④, 앱 AddPlace.changesOnly): '추가할 곳'은 새 할 일 후보에만 쓰이므로,
+ * 고른 것이 모두 기존 할 일 고치기 제안이거나 · 아무것도 안 골랐는데 목록에 새 할 일 후보가 없으면 숨긴다
+ */
+export function changesOnly(selectedNewCount: number, selectedCount: number, listHasNew: boolean): boolean {
+  return selectedCount > 0 ? selectedNewCount === 0 : !listHasNew
+}
+
+/** 승인 버튼 글: 고치기만이면 '선택한 항목 반영', 아니면 '선택한 할 일 추가' */
+export function approveButtonText(onlyChanges: boolean, count: number): string {
+  return onlyChanges ? `선택한 항목 반영 (${count})` : `선택한 할 일 추가 (${count})`
+}
+
 /** 미루기·지금 검토 결과 알림 */
 export function snoozeText(updated: number | null, until: LocalDate | null): string {
   if (updated === null) return '옮기지 못했어요. 인터넷 연결을 확인해 주세요'

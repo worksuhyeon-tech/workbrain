@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -27,6 +28,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -66,6 +68,7 @@ import com.workbrain.app.ui.Tone
 import com.workbrain.app.ui.TwoPane
 import com.workbrain.app.ui.Wb
 import com.workbrain.app.ui.WbIcons
+import com.workbrain.app.ui.monthDayLabel
 import com.workbrain.app.ui.GlassTint
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
@@ -178,6 +181,8 @@ fun ReviewScreen(
     val perRow = !placeTouched && selectedTargets.size > 1
     val addPlace = if (placeTouched) pickedPlace else selectedTargets.singleOrNull() ?: recordPlace
     val hasClaudeNew = todayRows.any { it.isClaude && it.targetId == null }
+    // 고치기 제안만 골랐으면 '추가할 곳'은 쓸 데가 없어 숨기고 버튼을 '선택한 항목 반영'으로(DEC-124 ④)
+    val onlyChanges = changesOnly(selectedNew.size, todaySelected.size, todayRows.any { it.targetId == null })
 
     // 버리기·추가·미루기 모두 체크한 후보에만 적용한다(사용자 요청 10/26: '체크 안 한 것을 버리는' 방식은 알아보기 어려움)
     fun discard(rows: List<InboxRow>) {
@@ -267,16 +272,18 @@ fun ReviewScreen(
         groups.entries.forEachIndexed { index, (key, group) ->
             val head = group.first()
             val title = head.recordTitle
+            // 묶음 머리(DEC-124 ③, 웹과 같음): 진한 제목 + 회색 '날짜 · N건'. 날짜는 녹음이면 기록 날짜, Claude 제안이면 넣은 날
+            val meta = listOfNotNull(monthDayLabel(head.recordAt), "${group.size}건").joinToString(" · ")
             if (groups.size == 1) item(key = "h-$tab-$key") {
                 Row(Modifier.padding(start = 4.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (head.isClaude) ClaudeChip(Modifier.padding(end = 6.dp))
-                    Text("$title · ${group.size}", fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp, color = Wb.colors.muted)
+                    GroupTitle(title, meta, head.isClaude)
                 }
             }
             if (groups.size > 1) item(key = "h-$tab-$key") {
                 val count = group.count { marks[it.id] == true }
                 GroupHeader(
-                    label = "$title · ${group.size}",
+                    label = title,
+                    meta = meta,
                     claude = head.isClaude,
                     state = when (count) { group.size -> ToggleableState.On; 0 -> ToggleableState.Off; else -> ToggleableState.Indeterminate },
                     enabled = !busy,
@@ -447,7 +454,7 @@ fun ReviewScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     // 기록 상세처럼 추가 버튼 바로 위에(목업 S05 xt-bar를 검토함에도, 11/06 사용자 요청)
-                    if (tab == TAB_TODAY) AddPlaceRow(
+                    if (tab == TAB_TODAY && !onlyChanges) AddPlaceRow(
                         addPlace, places, perRow = perRow,
                         // '제안한 곳대로'를 고르면 직접 고른 곳을 풀고 줄마다로 돌아간다
                         onPerRow = if (hasClaudeNew || perRow) ({ pickedPlace = null; placeTouched = false }) else null,
@@ -467,7 +474,7 @@ fun ReviewScreen(
                         if (tab == TAB_SNOOZED) {
                             PrimaryButton("지금 검토 (${tabSelected.size})", enabled = canAct, modifier = Modifier.weight(1f), onClick = { snooze(tabSelected, null) })
                         } else {
-                            PrimaryButton("선택한 할 일 추가 (${tabSelected.size})", enabled = canAct, modifier = Modifier.weight(1f), onClick = { approve(tabSelected) })
+                            PrimaryButton(approveButtonText(onlyChanges, tabSelected.size), enabled = canAct, modifier = Modifier.weight(1f), onClick = { approve(tabSelected) })
                         }
                     }
                 }
@@ -558,6 +565,8 @@ private fun GroupHeader(
     rowHeight: Dp = 48.dp,
     /** false면 줄 전체가 아니라 체크+글자만큼(탭 줄 오른쪽 '전체 선택') */
     fill: Boolean = true,
+    /** 묶음 머리면 '날짜 · N건'(DEC-124 ③). null이면 회색 글자 하나('전체 선택') */
+    meta: String? = null,
     /** Claude 제안 묶음이면 이름 앞에 'Claude' 칩(DEC-121) */
     claude: Boolean = false,
 ) {
@@ -574,9 +583,25 @@ private fun GroupHeader(
             colors = CheckboxDefaults.colors(checkedColor = Wb.colors.primary, uncheckedColor = Wb.colors.borderStrong),
             modifier = Modifier.padding(start = 4.dp).size(rowHeight),
         )
-        if (claude) ClaudeChip(Modifier.padding(end = 6.dp))
-        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp, color = Wb.colors.muted)
+        if (meta != null) GroupTitle(label, meta, claude)
+        else Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp, color = Wb.colors.muted)
     }
+}
+
+/** 묶음 이름(DEC-124 ③, 목업·웹과 같음): [Claude] + 진한 제목(한 줄, 길면 …) + 회색 '날짜 · N건' */
+@Composable
+private fun RowScope.GroupTitle(title: String, meta: String, claude: Boolean) {
+    if (claude) ClaudeChip(Modifier.padding(end = 6.dp))
+    Text(
+        title,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Bold,
+        color = Wb.colors.ink,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f, fill = false),
+    )
+    Text("  $meta", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Wb.colors.muted, maxLines = 1)
 }
 
 /** 출처 'Claude' 칩 — 글자만, 로고 없음(목업 workbrain-review-claude-android.html) */

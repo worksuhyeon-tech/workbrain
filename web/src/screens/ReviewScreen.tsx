@@ -20,7 +20,7 @@ import { cn } from '../lib/cn'
 import { seoulToday, type LocalDate } from '../rules/dates'
 import type { Place } from '../rules/place'
 import { followNamesOf, mdOf, recipientsOf, snoozeActive, snoozeLabel, suggestionNote, withPlace } from '../rules/records'
-import { approvedText, evidenceUntil, groupByRecord, lastAllowed, PER_ROW, PER_ROW_LABEL, retentionNote, snoozeText, stateDecisionText, stateDoneLabel } from '../rules/review'
+import { approveButtonText, approvedText, changesOnly, evidenceUntil, groupByRecord, lastAllowed, PER_ROW, PER_ROW_LABEL, retentionNote, snoozeText, stateDecisionText, stateDoneLabel } from '../rules/review'
 import { UNSORTED } from '../rules/tasks'
 
 type Tab = 'today' | 'snoozed' | 'done'
@@ -102,6 +102,8 @@ export function ReviewScreen() {
   const targetOf = (r: InboxRow): Place | null => (picked ? picked.place : r.origin === 'claude' ? placeOfJson(r.after_json) : recordPlace)
   const targetKeys = [...new Set(selectedNew.map((r) => placeKeyOf(targetOf(r))))]
   const hasClaudeNew = tabRows.some((r) => r.origin === 'claude' && !r.target_id)
+  // 고치기 제안만 골랐으면 '추가할 곳'은 쓸 데가 없어 숨기고 버튼을 '선택한 항목 반영'으로(DEC-124 ④)
+  const onlyChanges = changesOnly(selectedNew.length, selected.length, tabRows.some((r) => !r.target_id))
   const addPlaceKey = picked ? placeKeyOf(picked.place) : targetKeys.length > 1 ? PER_ROW : (targetKeys[0] ?? placeKeyOf(recordPlace))
   const followNames = followNamesOf([], rows.map((r) => r.after_json.assignee), inbox?.myNames ?? [])
   const current = (r: InboxRow): Json => ({ ...r.after_json, ...edits[r.id] })
@@ -386,7 +388,7 @@ export function ReviewScreen() {
         <>
           <div className="h-20" aria-hidden="true" />
           <div className="sticky bottom-0 z-20 -mx-1 flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-lg">
-            {tab === 'today' && (
+            {tab === 'today' && !onlyChanges && (
               <label className="flex items-center gap-2 text-[13px] font-semibold text-muted">
                 추가할 곳
                 <PlaceSelect
@@ -413,7 +415,7 @@ export function ReviewScreen() {
               </button>
             ) : (
               <button type="button" disabled={busy || selected.length === 0} onClick={() => void approve(selected)} className={PRIMARY_BUTTON}>
-                {busy ? '처리하는 중…' : `선택한 할 일 추가 (${selected.length})`}
+                {busy ? '처리하는 중…' : approveButtonText(onlyChanges, selected.length)}
               </button>
             )}
           </div>

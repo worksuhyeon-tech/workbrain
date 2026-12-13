@@ -35,6 +35,12 @@ fun dueLabel(date: String?, time: String?, ambiguous: Boolean, text: String?): S
 
 fun dueTone(ambiguous: Boolean): Tone = if (ambiguous) Tone.Warn else Tone.Mute
 
+/** 서버 시각(ISO)·날짜 → 서울 날짜 'M/D'(브리핑 지난 결정, 검토함 묶음 머리). 읽을 수 없으면 null */
+fun monthDayLabel(iso: String?): String? = iso?.let {
+    runCatching { OffsetDateTime.parse(it).atZoneSameInstant(SEOUL).toLocalDate() }.getOrNull()
+        ?: runCatching { LocalDate.parse(it.take(10)) }.getOrNull()
+}?.let { "${it.monthValue}/${it.dayOfMonth}" }
+
 /** 오늘 화면의 묶음. 한 주는 월요일에 시작한다(DEC-31) */
 enum class DueGroup(val label: String) {
     OVERDUE("기한 지남"), TODAY("오늘"), THIS_WEEK("이번 주"), LATER("다음에"), UNSET("기한 없음·확인 필요")

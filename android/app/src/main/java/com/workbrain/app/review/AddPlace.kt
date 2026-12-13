@@ -64,6 +64,18 @@ fun approvedText(newCount: Int, changeCount: Int, placeNames: List<String>): Str
     else -> "할 일 ${newCount}개를 $PER_ROW_LABEL 추가했어요"
 }
 
+/**
+ * 아래 줄을 '고치기만' 모양으로 둘지(DEC-124 ④): '추가할 곳'은 새 할 일 후보에만 쓰이므로,
+ * 고른 것이 모두 기존 할 일 고치기 제안이거나 · 아무것도 안 골랐는데 목록에 새 할 일 후보가 없으면 숨긴다.
+ * 새 할 일 후보가 하나라도 섞이면 지금처럼(추가할 곳 + '선택한 할 일 추가')
+ */
+fun changesOnly(selectedNewCount: Int, selectedCount: Int, listHasNew: Boolean): Boolean =
+    if (selectedCount > 0) selectedNewCount == 0 else !listHasNew
+
+/** 승인 버튼 글: 고치기만이면 '선택한 항목 반영', 아니면 '선택한 할 일 추가' */
+fun approveButtonText(changesOnly: Boolean, count: Int): String =
+    if (changesOnly) "선택한 항목 반영 ($count)" else "선택한 할 일 추가 ($count)"
+
 /** 프로젝트 ID → 고를 수 있는 곳(보관된 프로젝트는 목록에 없어서 null) */
 fun projectPlace(projectId: String?, places: List<Place>): Place? =
     projectId?.let { id -> places.firstOrNull { it.type == PlaceType.PROJECT && it.id == id } }

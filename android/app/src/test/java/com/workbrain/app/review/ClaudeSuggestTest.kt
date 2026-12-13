@@ -39,15 +39,26 @@ class ClaudeSuggestTest {
         val name = { o: JsonObject -> placeNameOf(o, places) }
         val lines = changeLines(before, after, name)
         assertEquals(3, lines.size)
-        assertEquals("곳: 정리 안 됨 → 가상 상담 도입", lines[0])
-        assertEquals("중요도: 보통 → 높음", lines[2])
-        assertEquals(emptyList<String>(), changeLines(before, before, name))
+        assertEquals(ChangeLine("곳", "정리 안 됨", "가상 상담 도입"), lines[0])
+        assertEquals(ChangeLine("중요도", "보통", "높음"), lines[2])
+        assertEquals(emptyList<ChangeLine>(), changeLines(before, before, name))
     }
 
     @Test fun `녹음 변경 제안 - 바뀌는 칸만 들어 있어도 그대로`() {
         val lines = changeLines(before, json("due_date" to "2026-12-14"), { "" })
         assertEquals(1, lines.size)
-        assertEquals(true, lines[0].startsWith("기한: "))
+        assertEquals("기한", lines[0].label)
+        assertEquals("12/10(목)", lines[0].from)
+    }
+
+    @Test fun `아래 줄 - 고치기만 고르면 추가할 곳 숨김, 새 할 일이 섞이면 그대로`() {
+        assertEquals(true, changesOnly(selectedNewCount = 0, selectedCount = 1, listHasNew = true))
+        assertEquals(false, changesOnly(selectedNewCount = 1, selectedCount = 2, listHasNew = true))
+        // 아무것도 안 골랐으면 목록에 새 할 일 후보가 있을 때만 곳을 미리 고를 수 있게 둔다
+        assertEquals(false, changesOnly(selectedNewCount = 0, selectedCount = 0, listHasNew = true))
+        assertEquals(true, changesOnly(selectedNewCount = 0, selectedCount = 0, listHasNew = false))
+        assertEquals("선택한 항목 반영 (1)", approveButtonText(true, 1))
+        assertEquals("선택한 할 일 추가 (3)", approveButtonText(false, 3))
     }
 
     @Test fun `승인 알림 - 한 곳, 제안한 곳대로, 고치기만, 섞임`() {

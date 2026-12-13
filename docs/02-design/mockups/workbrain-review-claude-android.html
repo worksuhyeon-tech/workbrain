@@ -184,7 +184,7 @@
     if(r.kind==="chg"){
       // 처리 결과(반영됨·버림)는 지금 앱 ChangeRow처럼 제목 줄 끝에 붙인다. '고치기 제안' 글자는 전→후 줄로 알 수 있어 뺌(12/8 사용자)
       h+='<div class="tt">'+esc(r.t)+(r.res?' <span class="chip good">'+r.res+'</span>':'')+'</div>'+
-        r.chg.map(function(c){ return '<div class="chg"><span class="k">'+c.k+'</span><s>'+esc(c.a)+'</s><span style="color:var(--muted)">→</span><span class="chip good">'+esc(c.b)+'</span></div>'; }).join("");
+        r.chg.map(function(c){ return '<div class="chg"><span class="k">'+c.k+'</span><s>'+esc(c.a)+'</s><span style="color:var(--muted)">→</span><b style="color:var(--ink)">'+esc(c.b)+'</b></div>'; }).join("");
     } else {
       h+='<div class="tt">'+esc(r.t)+'</div><div class="mt">'+whoChip(r.who)+'<span>'+(r.d?"기한 "+r.d:"+ 기한")+'</span>'+
         (r.place?'<span class="chip place">'+FOLDER+esc(r.place)+' · 제안</span>':'')+(r.res?'<span class="chip good">'+r.res+'</span>':'')+'</div>';

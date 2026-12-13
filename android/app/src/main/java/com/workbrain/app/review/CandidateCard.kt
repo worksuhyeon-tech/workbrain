@@ -19,8 +19,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clip
 import com.workbrain.app.ui.PillShape
@@ -118,30 +122,31 @@ fun CandidateCard(
                         Icon(WbIcons.Pencil, contentDescription = "제목 고치기", tint = Wb.colors.muted, modifier = Modifier.padding(start = 4.dp).size(14.dp))
                     }
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (changes != null) {
-                        WbChip("기존 할 일 변경", Tone.Info)
-                    } else {
-                        EditableChip(ownerLabel(after.str("owner_kind"), after.str("assignee")), ownerTone(after.str("owner_kind")), CandidateField.Owner)
-                        when {
-                            due != null -> EditableChip(due, dueTone(ambiguous), CandidateField.Due)
-                            // 기한이 없으면 고칠 수 있을 때만 '+ 기한'으로 넣을 자리를 보인다
-                            onEdit != null -> WbChip("+ 기한", Tone.Mute, Modifier.clip(PillShape).clickable { onEdit(CandidateField.Due) })
+                // 고치기 제안은 '기존 할 일 변경' 칩 없이 아래 전 → 후 줄로 알아본다(DEC-124 ①). 칩 줄이 비면 빈 줄 간격이 생기지 않게 그리지 않는다
+                if (changes == null || edited || status != "pending" || badges.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (changes == null) {
+                            EditableChip(ownerLabel(after.str("owner_kind"), after.str("assignee")), ownerTone(after.str("owner_kind")), CandidateField.Owner)
+                            when {
+                                due != null -> EditableChip(due, dueTone(ambiguous), CandidateField.Due)
+                                // 기한이 없으면 고칠 수 있을 때만 '+ 기한'으로 넣을 자리를 보인다
+                                onEdit != null -> WbChip("+ 기한", Tone.Mute, Modifier.clip(PillShape).clickable { onEdit(CandidateField.Due) })
+                            }
+                            suggestedPlace?.let { SuggestedPlaceChip(it) }
+                            // 검토함에서는 보기만 한다. 받는 사람은 기록 상세나 추가한 뒤 할 일 줄에서 고친다
+                            CandidateExtraChips(after, null)
                         }
-                        suggestedPlace?.let { SuggestedPlaceChip(it) }
-                        // 검토함에서는 보기만 한다. 받는 사람은 기록 상세나 추가한 뒤 할 일 줄에서 고친다
-                        CandidateExtraChips(after, null)
+                        if (edited) WbChip("고침", Tone.Info)
+                        when (status) {
+                            "pending" -> Unit
+                            "approved" -> WbChip("추가됨", Tone.Good)
+                            "rejected" -> WbChip("버림", Tone.Mute)
+                            else -> WbChip("확인 필요", Tone.Crit)
+                        }
+                        badges.forEach { (text, tone) -> WbChip(text, tone) }
                     }
-                    if (edited) WbChip("고침", Tone.Info)
-                    when (status) {
-                        "pending" -> Unit
-                        "approved" -> WbChip("추가됨", Tone.Good)
-                        "rejected" -> WbChip("버림", Tone.Mute)
-                        else -> WbChip("확인 필요", Tone.Crit)
-                    }
-                    badges.forEach { (text, tone) -> WbChip(text, tone) }
                 }
-                changes?.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Wb.colors.ink) }
+                changes?.forEach { ChangeLineRow(it) }
                 footnote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Wb.colors.muted) }
                 Text(
                     "“$rationale”",
@@ -187,16 +192,39 @@ private fun SuggestedPlaceChip(name: String) {
 
 private val PRIORITY_NAME = mapOf(1 to "높음", 2 to "보통", 3 to "낮음")
 
+/** 변경 제안의 바뀐 칸 하나: 칸 이름 · 전 값 · 후 값 */
+internal data class ChangeLine(val label: String, val from: String, val to: String)
+
 /**
- * 변경 제안의 전후 한 줄씩, 달라진 칸만: "곳: 정리 안 됨 → AI 상담", "담당: 팔로업 · 박지연 → 팔로업 · 박지훈", "기한: 10/23(금) → 10/27(화)".
+ * 바뀐 칸 한 줄(DEC-124 ②): 회색 칸 이름 + 취소선 그은 회색 전 값 → 진한 후 값. 초록 알약은 쓰지 않는다
+ * (화면에 초록 알약이 많아져서, 12/13 사용자). 긴 제목 변경도 줄바꿈되게 전·후를 한 글 덩어리로 그린다
+ */
+@Composable
+private fun ChangeLineRow(line: ChangeLine) {
+    Row(verticalAlignment = Alignment.Top) {
+        Text(line.label, style = MaterialTheme.typography.bodyMedium, color = Wb.colors.muted, modifier = Modifier.width(44.dp))
+        Text(
+            buildAnnotatedString {
+                withStyle(SpanStyle(color = Wb.colors.muted, textDecoration = TextDecoration.LineThrough)) { append(line.from) }
+                withStyle(SpanStyle(color = Wb.colors.muted)) { append("  →  ") }
+                withStyle(SpanStyle(color = Wb.colors.ink, fontWeight = FontWeight.SemiBold)) { append(line.to) }
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/**
+ * 변경 제안의 바뀐 칸만 전후로: 곳 '정리 안 됨 → AI 상담', 담당 '팔로업 · 박지연 → 팔로업 · 박지훈', 기한 '10/23(금) → 10/27(화)'.
  * 녹음 변경 제안은 after에 바뀌는 칸만 있고, Claude 고치기 제안(DEC-121)은 전후 모두 칸 묶음 전체라 값을 견줘 같은 칸은 뺀다
  */
-internal fun changeLines(before: JsonObject, after: JsonObject, placeName: (JsonObject) -> String): List<String> = buildList {
+internal fun changeLines(before: JsonObject, after: JsonObject, placeName: (JsonObject) -> String): List<ChangeLine> = buildList {
     fun line(label: String, has: Boolean, read: (JsonObject) -> String) {
         if (!has) return
         val from = read(before)
         val to = read(after)
-        if (from != to) add("$label: $from → $to")
+        if (from != to) add(ChangeLine(label, from, to))
     }
     line("곳", "project_id" in after || "area_id" in after, placeName)
     line("제목", "title" in after) { it.str("title").orEmpty() }
