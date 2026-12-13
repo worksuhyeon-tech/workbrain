@@ -4,10 +4,13 @@
 
 export const DECISIONS_PROMPT_VERSION = "decisions-v2";
 
-/** 프로젝트의 지금 목록 한 줄(D = 결정, O = 미결) */
-export type ListItem = { id: string; kind: "decision" | "open"; text: string; at: string; meeting: string };
-/** 이번 회의의 회의록 항목(n = 결정 후보, q = 미결) */
-export type MeetingItem = { key: string; kind: "decision" | "open"; text: string; quotes: string[] };
+/**
+ * 프로젝트의 지금 목록 한 줄(D = 결정, O = 미결). locked = 검토 대기 제안의 줄 — 같은 번호로 보여 겹친 제안을 막되,
+ * 아직 승인 전이라 해결·바꿈의 대상은 될 수 없다(Design §3.25)
+ */
+export type ListItem = { id: string; kind: "decision" | "open"; text: string; at: string; meeting: string; locked?: boolean };
+/** 이번 회의의 회의록 항목(n = 결정 후보, q = 미결). idx = 근거 전사 구간 번호 */
+export type MeetingItem = { key: string; kind: "decision" | "open"; text: string; quotes: string[]; idx: number[] };
 export type ProposalKind = "new_decision" | "new_open" | "resolve_open" | "replace_decision";
 /** 검증을 거친 제안 한 줄. target = 지금 목록의 id(바꿈·해결만) */
 export type Proposal = { kind: ProposalKind; source: string; target: string | null; text: string; reason: string };
@@ -90,7 +93,7 @@ export function buildDecisionsInput(
  * 회의록 항목 번호 붙이기(결정 후보 n1…, 미결 q1…). 같은 회의 안에 글이 똑같은 항목이 또 있으면 뺀다 —
  * 12/13 시험에서 한 회의록에 같은 줄이 두 번씩 든 기록이 있었고, AI가 둘 다 새 결정으로 낸 일이 있어 AI에 맡기지 않는다.
  */
-export function meetingItems(raw: { kind: "decision" | "open"; text: string; quotes?: string[] }[]): MeetingItem[] {
+export function meetingItems(raw: { kind: "decision" | "open"; text: string; quotes?: string[]; idx?: number[] }[]): MeetingItem[] {
   const seen = new Set<string>();
   let d = 0, q = 0;
   const out: MeetingItem[] = [];
@@ -98,7 +101,7 @@ export function meetingItems(raw: { kind: "decision" | "open"; text: string; quo
     const norm = `${x.kind}:${x.text.replace(/\s+/g, " ").trim()}`;
     if (!x.text.trim() || seen.has(norm)) continue;
     seen.add(norm);
-    out.push({ key: x.kind === "decision" ? `n${++d}` : `q${++q}`, kind: x.kind, text: x.text.trim(), quotes: x.quotes ?? [] });
+    out.push({ key: x.kind === "decision" ? `n${++d}` : `q${++q}`, kind: x.kind, text: x.text.trim(), quotes: x.quotes ?? [], idx: x.idx ?? [] });
   }
   return out;
 }
@@ -118,7 +121,7 @@ export function keysOf(list: ListItem[]) {
  */
 export function cleanDecisions(raw: { items?: RawItem[] }, list: ListItem[], items: MeetingItem[], past: boolean) {
   const { idOfKey } = keysOf(list);
-  const kindOf = new Map(list.map((x) => [x.id, x.kind]));
+  const kindOf = new Map(list.filter((x) => !x.locked).map((x) => [x.id, x.kind]));
   const byKey = new Map(items.map((x) => [x.key, x]));
   const seen = new Set<string>();
   const usedTarget = new Set<string>();
@@ -144,4 +147,93 @@ export function cleanDecisions(raw: { items?: RawItem[] }, list: ListItem[], ite
   }
   const missing = items.filter((x) => !seen.has(x.key)).map((x) => x.key);
   return { proposals, same, downgraded, missing };
+}
+
+/** AI가 빠뜨린 항목은 새 결정·새 미결로 넣는다(놓치는 것보다 겹치는 편이 낫다 — 사용자가 검토함에서 버릴 수 있음) */
+export function withMissing(clean: { proposals: Proposal[]; missing: string[] }, items: MeetingItem[]): Proposal[] {
+  const missing = clean.missing.map((k) => items.find((x) => x.key === k)!).map((x): Proposal => ({
+    kind: x.kind === "open" ? "new_open" : "new_decision", source: x.key, target: null, text: x.text, reason: "회의록에 새로 나옴",
+  }));
+  return [...clean.proposals, ...missing];
+}
+
+/** 과거 회의: 목록(지금 줄 + 대기 제안)의 가장 늦은 회의보다 먼저 열린 회의 — 바꿈을 내지 않고 빠진 것만 넣는다 */
+export function isPastMeeting(at: string, list: ListItem[]): boolean {
+  const t = Date.parse(at);
+  return list.some((x) => Date.parse(x.at) > t);
+}
+
+/**
+ * 이어 돌리기의 메모리 목록 한 줄. origin: db = 서버의 지금 줄, pending = 검토 대기 제안, new = 이번에 이어 쌓은 줄.
+ * prev = 이 줄이 바꾸거나 해결한 줄(사슬을 거꾸로 따라가 이력과 대상 줄을 찾는다)
+ */
+export type Line = ListItem & {
+  origin: "db" | "pending" | "new";
+  status: "active" | "replaced" | "resolved";
+  version: number;
+  prev: Line | null;
+  recordId: string | null;
+  evidence: { tv: string; idx: number[]; quote: string | null } | null;
+  reason: string;
+};
+export type MeetingRef = { recordId: string; title: string; at: string; tv: string };
+
+/** 비교할 목록 = 메모리 목록의 지금 줄(대기 제안 줄 포함, locked) */
+export const activeLines = (list: Line[]) => list.filter((x) => x.status === "active");
+
+/**
+ * 한 회의의 제안을 모두 승인했다고 치고 메모리 목록에 쌓는다(이어 돌리기·시험 스크립트 공용).
+ * 해결·바꿈은 대상 줄을 물리고 새 결정 줄이 그 줄을 prev로 가리킨다
+ */
+export function applyProposals(
+  list: Line[], proposals: Proposal[], items: MeetingItem[], meeting: MeetingRef, segments: { text: string }[], newId: () => string,
+): void {
+  for (const p of proposals) {
+    const item = items.find((x) => x.key === p.source);
+    const prev = p.target ? list.find((x) => x.id === p.target) ?? null : null;
+    if (prev) prev.status = p.kind === "resolve_open" ? "resolved" : "replaced";
+    list.push({
+      id: newId(), kind: p.kind === "new_open" ? "open" : "decision", text: p.text, at: meeting.at, meeting: meeting.title,
+      origin: "new", status: "active", version: 0, prev, recordId: meeting.recordId, reason: p.reason,
+      evidence: item ? { tv: meeting.tv, idx: item.idx, quote: evidenceQuote(segments, item.idx) } : null,
+    });
+  }
+}
+
+/** 검토함에 넣을 제안 한 줄: 이번에 생긴 지금 줄 하나 + (있던 줄을 해결·바꿨으면) 그 줄 + 사이의 이력(오래된 것부터) */
+export type FinalProposal = { kind: ProposalKind; line: Line; target: Line | null; history: Line[] };
+
+/**
+ * 이어 쌓은 끝 목록에서 제안을 고른다(Design §3.25 이어 돌리기). 이번에 생긴 지금 줄만 제안이 되고,
+ * 사슬이 서버의 지금 줄에서 시작하면 그 줄의 해결·바꿈, 아니면 새 결정·새 미결이다. 사슬 중간의 이번 줄은 이력으로 간다
+ */
+export function finalProposals(list: Line[]): FinalProposal[] {
+  return list.filter((x) => x.origin === "new" && x.status === "active").map((line) => {
+    const history: Line[] = [];
+    let p = line.prev;
+    while (p && p.origin === "new") { history.unshift(p); p = p.prev; }
+    if (p) return { kind: p.kind === "open" ? "resolve_open" : "replace_decision", line, target: p, history };
+    return { kind: line.kind === "open" ? "new_open" : "new_decision", line, target: null, history };
+  });
+}
+
+/** 제안 행의 after_json·before_json·base_version(승인 함수 approve_proposal 0050이 읽는 모양). 회의가 여럿일 때만 이력·회의 수를 넣는다 */
+export function proposalJson(f: FinalProposal, meetings: number) {
+  const after: Record<string, unknown> = {
+    kind: f.kind, body: f.line.text, record_id: f.line.recordId, record_title: f.line.meeting, record_at: f.line.at,
+  };
+  if (f.target) after.line_id = f.target.id;
+  if (meetings > 1) {
+    after.history = f.history.map((h) => ({ kind: h.kind, body: h.text, at: h.at, record_title: h.meeting, record_id: h.recordId }));
+    after.meetings = meetings;
+  }
+  const before = f.target ? { kind: f.target.kind, body: f.target.text, at: f.target.at, record_title: f.target.meeting } : null;
+  return { after, before, baseVersion: f.target ? f.target.version : null };
+}
+
+/** 근거 문장: 서버 wb_evidence_quote(0027)와 같게 — 작은 번호부터 구간 2개(배열 위치)를 이어 300자까지 */
+export function evidenceQuote(segments: { text: string }[], idx: number[]): string | null {
+  const picked = [...new Set(idx)].filter((i) => Number.isInteger(i) && i >= 0).sort((a, b) => a - b).slice(0, 2);
+  const text = picked.map((i) => segments[i]?.text ?? "").filter((t) => t.trim()).join(" ");
+  return text ? text.slice(0, 300) : null;
 }

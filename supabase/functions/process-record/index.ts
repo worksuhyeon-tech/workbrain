@@ -3,6 +3,7 @@
 // 회의록 문서는 사용자가 '회의록 만들기'를 눌렀을 때만 따로 만든다(action: "document", DEC-56).
 // 프로젝트 연결 제안(FR-06, DEC-75)은 EXTRACT 직후에 만들고, 지난 기록·실패분은 앱이 켜질 때 action: "suggest_links"로 채운다.
 // 프로젝트 현재 상태 제안(FR-09, DEC-86)은 사용자가 기록을 프로젝트에 연결한 뒤 앱이 action: "project_state"로 부른다.
+// 같은 호출에서 그 프로젝트의 결정·미결 비교(FR-18, DEC-125)도 함께 돌리고, 밀린 비교는 앱이 켜질 때 action: "sweep_decisions"로 채운다.
 // 주간·월간 업무계획(FR-33, DEC-87·88)은 action: "work_plan" — 사용자가 [업무계획 만들기]를 누르면 규칙으로 표 글을 만들고
 // □ 줄만 AI로 다듬어 work_plan 표에 남긴 뒤 돌려준다(DEC-95, 0038 — 앱은 저장본을 읽어 보여 준다).
 // 무료 플랜의 함수 실행 시간 제한 안에 들도록 단계를 나눴고, 앱이 끝날 때까지 다시 부른다(같은 작업은 한 번만 잡힘).
@@ -13,6 +14,7 @@ import { cleanDocument, DEFAULT_GUIDELINE, DOCUMENT_SCHEMA, DOCUMENT_SYSTEM_RULE
 import { cleanLinks, LINK_DONE_VERSIONS, LINK_PROMPT, LINK_PROMPT_VERSION, LINK_SCHEMA, linkQuote } from "./link.ts";
 import { buildExtractInput, cleanRecipients, normName, resolveOwner } from "./extract.ts";
 import { basisOf, buildStateInput, cleanState, STATE_PROMPT, STATE_PROMPT_VERSION, STATE_SCHEMA, type StateNow } from "./state.ts";
+import { catchUpDecisions, sweepDecisions } from "./decision-run.ts";
 import { buildHeadInput, cleanHeads, PLAN_HEAD_PROMPT, PLAN_HEAD_SCHEMA, PLAN_HEAD_VERSION } from "./plan-head.ts";
 import { loadPlanInput } from "./plan-data.ts";
 import { applyHeads, buildWorkPlan, headInputs, type PlanKind, type WorkPlan } from "../_shared/work-plan.ts";
@@ -69,18 +71,26 @@ Deno.serve(withCors(async (req) => {
   }
   // 밀린 연결 제안(FR-06): 기록 하나가 아니라 내 기록 전체에서 몇 건씩
   if (action === "suggest_links") return reply(200, await sweepLinks(db, uid));
-  // 현재 상태 제안(FR-09): 처리 작업 단계와 상관없이, 연결을 확정한 기록 하나로 그 프로젝트의 제안을 만들거나 고쳐 쓴다
+  // 밀린 결정·미결 비교(FR-18): 앱이 켜질 때 연결 제안 다음에. 옛 회의 넣기도 이것으로 된다
+  if (action === "sweep_decisions") return reply(200, await sweepDecisions(db, uid, deadline));
+  // 현재 상태 제안(FR-09): 처리 작업 단계와 상관없이, 연결을 확정한 기록 하나로 그 프로젝트의 제안을 만들거나 고쳐 쓴다.
+  // 결정·미결 비교(FR-18)를 같이 돌린다 — 한쪽이 실패해도 다른 쪽 결과는 돌려준다(앱·웹은 state만 읽고, decisions는 덧붙임)
   if (action === "project_state") {
     if (!/^[0-9a-f-]{36}$/i.test(recordId) || !/^[0-9a-f-]{36}$/i.test(projectId)) return reply(400, { error: "기록·프로젝트 ID가 올바르지 않아요" });
     if (!OPENAI_KEY) return reply(200, { state: "WAITING_KEY", error: AI_NO_KEY_MESSAGE });
     const cycle = new Date().toISOString().slice(0, 7);
     if (await overBudget(db, uid, cycle)) return reply(200, { state: "BUDGET_WAIT", error: "이번 달 AI 예산 대기선을 넘어 지금은 만들 수 없어요" });
-    try {
-      return reply(200, await proposeState(db, uid, recordId, projectId, cycle));
-    } catch (e) {
-      console.error("project_state failed", String(e));
-      return reply(200, { state: "FAILED", error: e instanceof AiAccountError ? e.message : "현재 상태 제안을 만들지 못했어요" });
-    }
+    const [state, decisions] = await Promise.all([
+      proposeState(db, uid, recordId, projectId, cycle).catch((e) => {
+        console.error("project_state failed", String(e));
+        return { state: "FAILED", error: e instanceof AiAccountError ? e.message : "현재 상태 제안을 만들지 못했어요" };
+      }),
+      catchUpDecisions(db, uid, projectId, cycle, deadline).catch((e) => {
+        console.error("decisions failed", String(e));
+        return { state: "FAILED", made: 0, left: 0 };
+      }),
+    ]);
+    return reply(200, { ...state, decisions: { state: decisions.state, made: decisions.made } });
   }
   if (!/^[0-9a-f-]{36}$/i.test(recordId)) return reply(400, { error: "기록 ID가 올바르지 않아요" });
 

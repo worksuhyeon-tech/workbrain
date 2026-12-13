@@ -1,6 +1,9 @@
 // 프로젝트 결정·미결 비교(FR-18, DEC-125) 입력·검증 시험. 실행: npx -y deno@2.1.4 test tests/functions/decisions_test.ts
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1";
-import { buildDecisionsInput, cleanDecisions, keysOf, type ListItem, meetingItems } from "../../supabase/functions/process-record/decisions.ts";
+import {
+  activeLines, applyProposals, buildDecisionsInput, cleanDecisions, evidenceQuote, finalProposals, isPastMeeting, keysOf, type Line, type ListItem,
+  meetingItems, proposalJson, withMissing,
+} from "../../supabase/functions/process-record/decisions.ts";
 
 const list: ListItem[] = [
   { id: "a", kind: "decision", text: "11/19 오전에 전체 오픈한다", at: "2026-11-13T01:00:00Z", meeting: "시스템 설명회" },
@@ -80,4 +83,87 @@ Deno.test("검증: 과거 회의는 바꿈을 못 하고, 같은 줄을 두 번 
     ],
   }, list, items, false);
   assertEquals(twice.proposals.map((p) => [p.kind, p.target]), [["resolve_open", "b"], ["new_decision", null]]);
+});
+
+// ── 이어 돌리기(Design §3.25): 메모리 목록에 쌓고 끝 목록에서 제안 고르기 ──
+const dbLine = (id: string, kind: "decision" | "open", text: string, at: string, version = 0): Line => ({
+  id, kind, text, at, meeting: "주간 회의", origin: "db", status: "active", version, prev: null, recordId: null, evidence: null, reason: "",
+});
+const segs = [{ text: "한 센터로 먼저 돌려 보죠" }, { text: "10분이면 센터장 알림" }, { text: "교육은 한 번 더" }];
+const m1 = { recordId: "r1", title: "도입 회의", at: "2026-11-18T01:00:00Z", tv: "t1" };
+const m2 = { recordId: "r2", title: "점검 회의", at: "2026-11-25T01:00:00Z", tv: "t2" };
+
+Deno.test("근거 문장: 작은 번호부터 구간 2개(배열 위치)를 이어 300자, 없으면 null", () => {
+  assertEquals(evidenceQuote(segs, [2, 0, 1]), "한 센터로 먼저 돌려 보죠 10분이면 센터장 알림");
+  assertEquals(evidenceQuote(segs, [9]), null);
+  assertEquals(evidenceQuote(segs, []), null);
+  assertEquals(evidenceQuote([{ text: "가".repeat(400) }], [0])?.length, 300);
+});
+
+Deno.test("과거 회의: 목록(대기 제안 포함)의 가장 늦은 회의보다 먼저면 과거", () => {
+  assertEquals(isPastMeeting("2026-11-12T01:00:00Z", list), true);
+  assertEquals(isPastMeeting("2026-11-13T01:00:00Z", list), false);
+  assertEquals(isPastMeeting("2026-11-01T01:00:00Z", []), false);
+});
+
+Deno.test("대기 제안 줄은 같은 번호로 보이지만 해결·바꿈의 대상이 못 된다", () => {
+  const withPending: ListItem[] = [...list, { id: "pending:p1", kind: "decision", text: "교육은 21일", at: "2026-11-15T01:00:00Z", meeting: "점검", locked: true }];
+  assertEquals(keysOf(withPending).listKey.get("pending:p1"), "D3");
+  const got = cleanDecisions({ items: [{ kind: "replace_decision", source: "n3", target: "D3", text: "교육은 22일", reason: "" }] }, withPending, items, false);
+  assertEquals(got.proposals.map((p) => [p.kind, p.target]), [["new_decision", null]]);
+});
+
+Deno.test("빠진 항목은 새 결정·새 미결로 넣는다", () => {
+  const got = withMissing({ proposals: [], missing: ["n1", "q1"] }, items);
+  assertEquals(got.map((p) => [p.kind, p.source, p.text]), [["new_decision", "n1", "한 센터만 먼저 연다"], ["new_open", "q1", "다른 센터로 넓히는 시점"]]);
+});
+
+Deno.test("이어 쌓기: 회의 둘 — 새 미결이 다음 회의에 풀리면 이력 붙은 새 결정, 있던 결정을 두 번 바꾸면 바꿈 하나 + 이력", () => {
+  const lines: Line[] = [dbLine("a", "decision", "11/19 전체 오픈", "2026-11-13T01:00:00Z", 2)];
+  let seq = 0;
+  const id = () => `new:${++seq}`;
+  const its1 = meetingItems([
+    { kind: "decision", text: "한 센터만 먼저 연다", idx: [0] },
+    { kind: "open", text: "알림 방식", idx: [1] },
+  ]);
+  applyProposals(lines, [
+    { kind: "replace_decision", source: "n1", target: "a", text: "한 센터만 먼저 연다", reason: "범위" },
+    { kind: "new_open", source: "q1", target: null, text: "알림 방식", reason: "" },
+  ], its1, m1, segs, id);
+  assertEquals(activeLines(lines).map((x) => x.text), ["한 센터만 먼저 연다", "알림 방식"]);
+  const its2 = meetingItems([{ kind: "decision", text: "10분이면 센터장 알림", idx: [1] }, { kind: "decision", text: "두 센터로 넓힌다", idx: [] }]);
+  applyProposals(lines, [
+    { kind: "resolve_open", source: "n1", target: "new:2", text: "10분이면 센터장 알림", reason: "" },
+    { kind: "replace_decision", source: "n2", target: "new:1", text: "두 센터로 넓힌다", reason: "넓힘" },
+  ], its2, m2, segs, id);
+
+  const finals = finalProposals(lines);
+  assertEquals(finals.map((f) => [f.kind, f.line.text, f.target?.id ?? null, f.history.map((h) => h.text)]), [
+    ["new_decision", "10분이면 센터장 알림", null, ["알림 방식"]],
+    ["replace_decision", "두 센터로 넓힌다", "a", ["한 센터만 먼저 연다"]],
+  ]);
+  const j = proposalJson(finals[1], 2);
+  assertEquals(j.after, {
+    kind: "replace_decision", body: "두 센터로 넓힌다", record_id: "r2", record_title: "점검 회의", record_at: m2.at, line_id: "a",
+    history: [{ kind: "decision", body: "한 센터만 먼저 연다", at: m1.at, record_title: "도입 회의", record_id: "r1" }], meetings: 2,
+  });
+  assertEquals([j.before, j.baseVersion], [{ kind: "decision", body: "11/19 전체 오픈", at: "2026-11-13T01:00:00Z", record_title: "주간 회의" }, 2]);
+  assertEquals(finals[0].line.evidence, { tv: "t2", idx: [1], quote: "10분이면 센터장 알림" });
+  assertEquals(finals[1].line.evidence, { tv: "t2", idx: [], quote: null });
+});
+
+Deno.test("이어 쌓기: 있던 미결을 해결한 결정을 다시 바꾸면 그 미결의 해결 + 이력, 회의 하나면 이력·회의 수를 넣지 않는다", () => {
+  const lines: Line[] = [dbLine("o", "open", "교육을 더 할지", "2026-11-10T01:00:00Z", 1)];
+  let seq = 0;
+  const id = () => `new:${++seq}`;
+  const its = meetingItems([{ kind: "decision", text: "교육은 11/21", idx: [2] }]);
+  applyProposals(lines, [{ kind: "resolve_open", source: "n1", target: "o", text: "교육은 11/21", reason: "" }], its, m1, segs, id);
+  const single = finalProposals(lines);
+  assertEquals(single.map((f) => [f.kind, f.target?.id, f.history.length]), [["resolve_open", "o", 0]]);
+  assertEquals(Object.keys(proposalJson(single[0], 1).after).sort(), ["body", "kind", "line_id", "record_at", "record_id", "record_title"]);
+
+  applyProposals(lines, [{ kind: "replace_decision", source: "n1", target: "new:1", text: "교육은 11/22", reason: "" }], its, m2, segs, id);
+  const two = finalProposals(lines);
+  assertEquals(two.map((f) => [f.kind, f.target?.id, f.history.map((h) => h.text), f.line.text]), [["resolve_open", "o", ["교육은 11/21"], "교육은 11/22"]]);
+  assertEquals(lines.map((x) => x.status), ["resolved", "replaced", "active"]);
 });
