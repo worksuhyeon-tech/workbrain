@@ -1,7 +1,9 @@
 // Claude MCP 커넥터 규칙(FR-21, DEC-116·DEC-120·DEC-121, Design §4.8). 함수 `mcp`가 쓰고, 서버를 부르지 않는 것만 여기 둔다(시험하려고).
 // 칸·묶음 규칙은 웹 rules/tasks.ts·quickParse.ts와 같게 맞춘다(빠른 입력·오늘 탭과 같은 결과).
 
-export const TOOL_NAMES = ["list_places", "add_task", "today_tasks", "find_tasks", "suggest_task", "suggest_change"] as const;
+export const TOOL_NAMES = [
+  "list_places", "add_task", "today_tasks", "find_tasks", "suggest_task", "suggest_change", "save_work_memo", "find_work_memo",
+] as const;
 export type ToolName = typeof TOOL_NAMES[number];
 
 export const MAX_TITLE = 200;

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { AttendeesField } from '../components/AttendeesField'
 import { CandidateEditDialog, type CandidateEditMode } from '../components/CandidateEditDialog'
 import { CandidateRow } from '../components/CandidateRow'
 import { ChangeRow } from '../components/ChangeRow'
 import { ConfirmDialog, Dialog, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../components/Dialog'
 import { Icons } from '../components/icons'
+import { KnowledgeView } from '../components/KnowledgeView'
 import { MinutesDoc } from '../components/MinutesDoc'
 import { PlaceSelect, placeKeyOf, placeOfKey } from '../components/PlaceSelect'
 import { RecipientsDialog } from '../components/RecipientsDialog'
@@ -64,11 +65,20 @@ const LOAD_FAILED = '기록을 불러오지 못했어요. 인터넷 연결을 �
 const NET_FAILED = '인터넷 연결을 확인해 주세요'
 
 type Tab = 'minutes' | 'transcript' | 'projects'
-const TABS: { value: Tab; label: string }[] = [
-  { value: 'minutes', label: '회의록 · 할 일' },
-  { value: 'transcript', label: '전사' },
-  { value: 'projects', label: '관련 프로젝트' },
-]
+/** 탭: 업무 메모(FR-35)는 첫 탭이 '업무 지식 · 할 일', Claude로 넣은 업무 메모는 전사·할 일 후보가 없어 업무 지식과 프로젝트만 */
+function tabsOf(info: RecordDetail['info']): { value: Tab; label: string }[] {
+  if (info.channel === 'claude') {
+    return [
+      { value: 'minutes', label: '업무 지식' },
+      { value: 'projects', label: '관련 프로젝트' },
+    ]
+  }
+  return [
+    { value: 'minutes', label: info.record_kind === 'work' ? '업무 지식 · 할 일' : '회의록 · 할 일' },
+    { value: 'transcript', label: '전사' },
+    { value: 'projects', label: '관련 프로젝트' },
+  ]
+}
 type Json = Record<string, unknown>
 
 /** 화면 안 손대기 공용: 다시 읽기(성공하면 새 값) · 알림 · 넣을 곳 목록 */
@@ -85,6 +95,8 @@ interface Act {
  */
 export function RecordDetailScreen() {
   const { id = '' } = useParams()
+  // 검색에서 지식 줄을 누르고 오면 그 줄(?line=)을 칠하고 보이게 한다
+  const focusLine = useSearchParams()[0].get('line')
   // undefined = 읽는 중, null = 없는 기록
   const [d, setD] = useState<RecordDetail | null | undefined>(undefined)
   const [failed, setFailed] = useState(false)
@@ -145,10 +157,12 @@ export function RecordDetailScreen() {
     const p = names.get(s.projectId)
     return p && !p.archived_at && !d.linkedProjectIds.includes(s.projectId) ? [{ s, p }] : []
   })
+  const fromClaude = info.channel === 'claude'
+  // Claude로 넣은 업무 메모는 대화한 날짜만 안다('Claude · 12/15')
   const metaParts = [
     info.channel ? CHANNEL_LABEL[info.channel] : null,
     info.durationSec != null ? durationText(info.durationSec) : null,
-    meetingTimeText(info.occurred_at ?? info.ingested_at),
+    fromClaude ? mdOf(info.occurred_at) : meetingTimeText(info.occurred_at ?? info.ingested_at),
   ].filter(Boolean)
   const md = mdOf(info.occurred_at ?? info.ingested_at)
 
@@ -169,7 +183,7 @@ export function RecordDetailScreen() {
         </button>
         {metaParts.length > 0 && (
           <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-[13px] font-semibold text-body">
-            <span className="text-muted">{info.channel === 'text-import' ? <Icons.doc /> : info.channel === 'call-share' ? <Icons.phone /> : <Icons.mic />}</span>
+            <span className="text-muted">{info.channel === 'text-import' || fromClaude ? <Icons.doc /> : info.channel === 'call-share' ? <Icons.phone /> : <Icons.mic />}</span>
             {metaParts.join(' · ')}
           </span>
         )}
@@ -197,10 +211,10 @@ export function RecordDetailScreen() {
         </button>
       </div>
 
-      <ProcessSteps d={d} pendingCount={pending.length} onFinished={() => void refresh()} />
+      {!fromClaude && <ProcessSteps d={d} pendingCount={pending.length} onFinished={() => void refresh()} />}
 
       <div role="tablist" aria-label="기록 보기" className="mb-4 flex gap-1 border-b border-border">
-        {TABS.map((t) => (
+        {tabsOf(info).map((t) => (
           <button
             key={t.value}
             type="button"
@@ -214,7 +228,7 @@ export function RecordDetailScreen() {
         ))}
       </div>
 
-      {tab === 'minutes' && <MinutesTab d={d} act={act} onEditAttendees={() => setDialog('attendees')} />}
+      {tab === 'minutes' && <MinutesTab d={d} act={act} focusLine={focusLine} onEditAttendees={() => setDialog('attendees')} />}
       {tab === 'transcript' && <TranscriptTab corrected={d.corrected} original={d.original} />}
       {tab === 'projects' && <ProjectsTab d={d} act={act} linked={linked} suggested={suggested} />}
 
@@ -356,8 +370,10 @@ const SPINNER = 'inline-block size-3.5 animate-spin rounded-full border-2 border
  * 회의록 · 할 일 탭: 위 줄(추출 항목 ↔ 회의록 문서 · 승인 상태 · 지침 · Word·다시 만들기), 아래 내용.
  * 회의록 문서는 버튼을 눌렀을 때만 만든다(DEC-56, AI 비용·1~2분). 승인은 문서를 다 읽고 누르도록 문서 맨 아래(DEC-61)
  */
-function MinutesTab({ d, act, onEditAttendees }: { d: RecordDetail; act: Act; onEditAttendees: () => void }) {
-  const [view, setView] = useState<'fields' | 'doc'>('fields')
+function MinutesTab({ d, act, focusLine, onEditAttendees }: { d: RecordDetail; act: Act; focusLine: string | null; onEditAttendees: () => void }) {
+  // 업무 메모(FR-35)는 회의록 문서 자리에 '업무 지식'이 오고 처음 보기다(목업 ②)
+  const work = d.info.record_kind === 'work'
+  const [view, setView] = useState<'knowledge' | 'fields' | 'doc'>(work ? 'knowledge' : 'fields')
   const [downloading, setDownloading] = useState(false)
   const [confirmApprove, setConfirmApprove] = useState(false)
   const [approving, setApproving] = useState(false)
@@ -408,23 +424,45 @@ function MinutesTab({ d, act, onEditAttendees }: { d: RecordDetail; act: Act; on
     setApproving(false)
   }
 
+  const knowledge = (
+    <KnowledgeView
+      lines={d.knowledge}
+      ready={d.info.channel === 'claude' || d.info.job?.stage === 'REVIEWABLE'}
+      source={[mdOf(d.info.occurred_at ?? d.info.ingested_at), d.info.title].filter(Boolean).join(' · ')}
+      note={d.info.channel === 'claude' ? null : '전사는 ‘전사’ 탭에 그대로 있어요(6개월 보관). 지식 줄은 3년 보관.'}
+      focusId={focusLine}
+      onChanged={act.refresh}
+      toast={act.toast}
+    />
+  )
+  if (d.info.channel === 'claude') return <section className={cn(CARD, 'px-6 py-5')}>{knowledge}</section>
+  // 지금 보이는 회의록 문서(문서 보기이고 만든 문서가 있을 때만)
+  const shownDoc = view === 'doc' && m?.document ? m : null
+
   return (
     <section className={cn(CARD, 'px-6 py-5')}>
-      {m && (
+      {(m || work) && (
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <Seg
             label="보기"
-            items={[
-              { value: 'fields' as const, label: '추출 항목' },
-              { value: 'doc' as const, label: '회의록 문서' },
-            ]}
+            items={
+              work
+                ? [
+                    { value: 'knowledge' as const, label: '업무 지식' },
+                    { value: 'fields' as const, label: '추출 항목' },
+                  ]
+                : [
+                    { value: 'fields' as const, label: '추출 항목' },
+                    { value: 'doc' as const, label: '회의록 문서' },
+                  ]
+            }
             value={view}
             onChange={setView}
           />
           {view === 'doc' && status && <span className={cn(CHIP, TONE_CHIP[status.tone])}>{status.text}</span>}
-          {view === 'doc' && m.document && <span className={cn(CHIP, TONE_CHIP.mute)}>{madeWith}</span>}
+          {shownDoc && <span className={cn(CHIP, TONE_CHIP.mute)}>{madeWith}</span>}
           <div className="flex-1" />
-          {view === 'doc' && m.document && (
+          {shownDoc && (
             <>
               {maker.making ? (
                 <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-primary">
@@ -436,14 +474,16 @@ function MinutesTab({ d, act, onEditAttendees }: { d: RecordDetail; act: Act; on
                   {outdated ? '새 지침으로 다시 만들기 ›' : '다시 만들기'}
                 </button>
               )}
-              <button type="button" disabled={downloading} onClick={() => void download(m.id)} className={cn(SECONDARY_BUTTON, 'inline-flex items-center gap-1.5')}>
+              <button type="button" disabled={downloading} onClick={() => void download(shownDoc.id)} className={cn(SECONDARY_BUTTON, 'inline-flex items-center gap-1.5')}>
                 <Icons.download /> {downloading ? 'Word 만드는 중…' : 'Word 다운로드'}
               </button>
             </>
           )}
         </div>
       )}
-      {view === 'doc' && m ? (
+      {view === 'knowledge' ? (
+        knowledge
+      ) : view === 'doc' && m ? (
         m.document ? (
           <>
             <MinutesDoc doc={m.document} />

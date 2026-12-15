@@ -17,7 +17,7 @@ const PROJECTS_PER_SWEEP = 3;    // 앱을 열 때 한 번에 정리하는 프�
 const SAFE_MS = 15_000;          // 남은 시간이 이보다 적으면 다음 회의를 부르지 않고 다음 호출로 넘긴다
 const CALL_TIMEOUT_MS = 40_000;  // 한 회의 비교 호출이 이보다 길면 실패로 보고 잡은 것을 푼다
 const SOURCE_TITLE_MAX = 100;    // change_proposal_source_title_check
-const KIND_LABEL: Record<string, string> = { meeting: "회의", call: "통화", memo: "메모" };
+const KIND_LABEL: Record<string, string> = { meeting: "회의", call: "통화", memo: "메모", work: "업무 대화" };
 
 export type DecisionRun = { state: string; made: number; left: number };
 /** 비교 안 한 회의 하나(무거운 회의록 글은 고른 뒤에 읽는다) */

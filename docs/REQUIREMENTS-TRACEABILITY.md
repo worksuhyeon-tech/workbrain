@@ -44,6 +44,7 @@
 | FR-32 | 업무 재개 카드 | P1.5(제안, DEC-119: 만들지 않음) | ActivityLog·FocusSession·Checkpoint | S03 상세·S02 | P1.5 TC(미정) |
 | FR-33 | 주간·월간 업무계획(DEC-81·87·88·95, Design §3.13) | P1 1단계(규칙 + □ 줄 AI) | Task(done_at·due)·Record·SourceProjectLink·ProjectStateVersion·Settings(my_names) → WorkPlan(0038, 기간마다 저장본 하나) | S02 화요일 카드·S09 더보기 '업무계획' 미리보기 | deno work_plan·plan_head, 앱 PlanDatesTest, DB dec95_work_plan.sql, 평가 plan-head.json |
 | FR-34 | 내 정리 규칙(DEC-118, 계획 learn-rules.plan.md) | 미룸(12/8) | ChangeProposal(task)·ApprovalEvent·TaskRevision → 규칙 후보(안) | 목업만(검토함 '규칙 후보' · 더보기 '내 정리 규칙' X) | 12/8 먼저 시험(eval/llm/learn-rules.ts·run-record.ts 규칙 인자): 추가한 할 일 5/5 유지, 버릴 후보 감소 작음 → fr34-rules-test.md |
+| FR-35 | 업무 메모(DEC-126·127, 계획 work-memo.plan.md) | P2 | SourceRecord(work)·KnowledgeItem(안 `knowledge_line`)·ChangeProposal(task) | 올리기 창 종류·기록 상세 '업무 지식'·S08 검색 확장·Claude 도구 | 먼저 시험(예정, 실제 대화 3개) |
 
 ## 비기능
 

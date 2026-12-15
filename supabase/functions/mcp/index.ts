@@ -1,5 +1,6 @@
 // Claude MCP 커넥터(FR-21, DEC-116·DEC-120·DEC-121, Design §4.8). Claude(웹·폰 앱·Claude Code)가 할 일을 넣고 읽는다.
 // 곳을 짐작한 새 할 일과 있는 할 일 고치기는 검토함 제안으로만 넣는다(wb_mcp_suggest, 사용자가 앱에서 승인).
+// 업무 메모(FR-35, DEC-126)는 Claude가 정리한 지식 줄을 검토 없이 바로 저장하고(wb_mcp_save_work_memo), 글자로 찾는다.
 // - GET  /mcp/.well-known/oauth-protected-resource : 열쇠를 어디서 받는지 알려 준다(열쇠 없이)
 // - POST /mcp : MCP Streamable HTTP(상태 없음, JSON 응답). 열쇠가 없거나 틀리면 401 + 안내 머리
 // 열쇠 검사: getUser로 세션이 살아 있는지(끊은 연결은 바로 막힘) + 열쇠의 client_id가 등록한 Claude 앱인지.
@@ -40,6 +41,7 @@ import {
   type ToolName,
   UNSORTED,
 } from "../_shared/mcp.ts";
+import { checkWorkMemo, MEMO_FIND_LIMIT, MEMO_QUERY_MAX, memoFindText, type MemoLine, memoRefusedText, memoSavedText } from "../_shared/work-memo.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -330,6 +332,108 @@ function buildServer(db: SupabaseClient): McpServer {
       }
       const what = q ? `'${q}'${place ? ` · ${place.name}` : ""}` : `${place!.name}${includeDone ? "" : "의 안 끝난 할 일"}`;
       return { result: text(findText(rows.slice(0, FIND_LIMIT), today, rows.length, what)) };
+    })());
+
+  server.registerTool("save_work_memo", {
+    title: "업무 메모 저장",
+    description: "회의가 아닌 업무 대화(개발자·업체·동료와 나눈 대화, 업무 통화)를 WorkBrain 업무 메모로 저장한다. 사용자가 저장해 달라고 할 때만 쓴다. " +
+      "검토 없이 바로 저장되고 앱 기록·검색에 보인다. " +
+      // 지시문 knowledge-v2(앱 길)와 같은 규칙: 근거 없는 사실을 만들지 않고, 가장 많이 찾는 숫자·날짜·담당을 빼지 않는다
+      "대화에서 나중에 다시 찾아볼 업무 지식(동작 방식·설정의 뜻·규칙·조건·절차·정해진 것과 이유·못 하는 것과 까닭·숫자·기한·담당·문의처)을 주제 2~8개로 묶어 줄로 쓴다. " +
+      "줄은 혼자 읽어도 뜻이 통하는 개조식 한 문장(가리킴말 대신 무엇인지, 주어를 넣어). 원문에 없는 말·짐작·의견은 쓰지 않고, 확신 없이 한 말은 '(확인 전)'을 남긴다. " +
+      "숫자·날짜·사람·연락처는 빼지 않고, 서로 다르게 말했으면 둘 다 쓰고 '(확인 필요)'. 대화 중 정정된 말은 바로잡힌 것만. " +
+      "줄마다 quote에 그 내용이 나온 대화의 실제 문장을 그대로 넣는다. 인사·잡담·화면 조작 말·할 일은 줄로 쓰지 않는다. " +
+      "place는 사용자가 말했거나 확인한 프로젝트만(반복실행은 안 됨). " +
+      "저장한 뒤 대화에 할 일이 보이면 한 번 '할 일도 N개 보이는데 검토함에 넣을까요?'라고 묻고, 그렇다 하면 suggest_task로 넣는다.",
+    inputSchema: {
+      title: z.string().describe("기록 제목(1~100자), 예: 지급 알림 개발 협의"),
+      date: z.string().optional().describe("대화한 날짜 YYYY-MM-DD(한국 날짜). 비우면 오늘"),
+      place: z.string().optional().describe("사용자가 말했거나 확인한 프로젝트 이름(list_places). 비우면 곳 없이 저장"),
+      topics: z.array(z.object({
+        title: z.string().describe("주제 이름(1~40자), 예: 알림 발송 대상"),
+        lines: z.array(z.object({
+          text: z.string().describe("지식 한 줄(1~300자, 개조식)"),
+          quote: z.string().describe("그 줄의 근거 — 대화에 실제로 나온 문장 그대로(1~300자)"),
+        })).describe("줄 1~10개"),
+      })).describe("주제 1~8개"),
+    },
+    // 같은 날짜·제목은 서버가 duplicate로 막아 다시 불러도 두 번 저장되지 않는다
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+  }, (input) =>
+    run(db, "save_work_memo", async () => {
+      const checked = checkWorkMemo(input, seoulToday(new Date()));
+      if (!checked.ok) return { result: fail(`${checked.message} 저장하지 않았어요.`), code: "invalid_input" };
+      let project: Place | null = null;
+      if (input.place?.trim()) {
+        const found = await findPlace(db, input.place.trim(), " 저장하지 않았어요.");
+        if (!("place" in found)) return found;
+        // 기록은 프로젝트에만 연결한다(source_project_link)
+        if (found.place.type !== "PROJECT") {
+          return { result: fail(`'${found.place.name}'은 반복실행이라 업무 메모를 묶을 수 없어요(프로젝트만). place를 비우거나 프로젝트 이름을 주세요. 저장하지 않았어요.`), code: "place_not_project" };
+        }
+        project = found.place;
+      }
+      const r = must<{ result: string; topics?: number; lines?: number }>(await db.rpc("wb_mcp_save_work_memo", {
+        p_title: checked.title, p_date: checked.date, p_project: project?.id ?? null, p_topics: checked.topics,
+      }));
+      if (r.result !== "saved") {
+        const refused = memoRefusedText(r.result);
+        return { result: fail(refused.text), code: refused.code };
+      }
+      return {
+        result: text(memoSavedText({ title: checked.title, date: checked.date, place: project?.name ?? null, topics: r.topics ?? 0, lines: r.lines ?? 0 })),
+      };
+    })());
+
+  server.registerTool("find_work_memo", {
+    title: "업무 메모 찾기",
+    description: "WorkBrain 업무 메모(업무 대화에서 정리한 지식 줄)를 글자로 찾는다. 줄 글·주제·기록 제목에서 찾고, 줄마다 근거 문장(대화의 실제 문장)을 붙여 30줄까지 돌려준다. " +
+      "회의록·결정·할 일은 찾지 않는다(할 일은 find_tasks). 근거 문장을 함께 보여 주면 사용자가 바로 확인할 수 있다.",
+    inputSchema: {
+      query: z.string().describe("찾을 글자(2~100자)"),
+      place: z.string().optional().describe("프로젝트 이름(list_places)으로 좁히기"),
+      days: z.number().int().optional().describe("최근 며칠 안의 대화만(1~3650). 비우면 전체"),
+    },
+    annotations: { readOnlyHint: true },
+  }, (input) =>
+    run(db, "find_work_memo", async () => {
+      const q = input.query?.trim() ?? "";
+      if (q.length < 2 || q.length > MEMO_QUERY_MAX) return { result: fail(`찾을 글자는 2~${MEMO_QUERY_MAX}자여야 해요.`), code: "invalid_input" };
+      if (input.days !== undefined && (input.days < 1 || input.days > 3650)) return { result: fail("days는 1~3650이어야 해요."), code: "invalid_input" };
+      let project: Place | null = null;
+      if (input.place?.trim()) {
+        const found = await findPlace(db, input.place.trim(), "");
+        if (!("place" in found)) return found;
+        if (found.place.type !== "PROJECT") return { result: fail(`업무 메모는 프로젝트로만 좁힐 수 있어요('${found.place.name}'은 반복실행).`), code: "place_not_project" };
+        project = found.place;
+      }
+      const since = input.days ? new Date(Date.now() - input.days * 24 * 3600 * 1000).toISOString() : null;
+      const rows = must<{ kind: string; id: string; record_id: string; record_title: string | null; at: string }[]>(await db.rpc("wb_search", {
+        p_q: q, p_project: project?.id ?? null, p_area: null, p_since: since, p_kinds: ["knowledge", "work"],
+      }));
+      // 줄에서 맞은 것 먼저(검색 순서 그대로), 제목이 맞은 업무 메모는 그 기록의 줄을 차례로 붙인다
+      const lineIds = rows.filter((x) => x.kind === "knowledge").map((x) => x.id);
+      const workIds = rows.filter((x) => x.kind === "work").map((x) => x.record_id);
+      type KRow = { id: string; source_record_id: string; topic: string; body: string; quote: string; topic_order: number; line_order: number };
+      const cols = "id,source_record_id,topic,body,quote,topic_order,line_order";
+      const [matched, ofWork] = await Promise.all([
+        lineIds.length ? db.from("knowledge_line").select(cols).in("id", lineIds) : Promise.resolve({ data: [], error: null }),
+        workIds.length
+          ? db.from("knowledge_line").select(cols).in("source_record_id", workIds).order("topic_order").order("line_order").limit(200)
+          : Promise.resolve({ data: [], error: null }),
+      ]);
+      const byId = new Map(must<KRow[]>(matched).map((k) => [k.id, k]));
+      const workOrder = new Map(workIds.map((id, i) => [id, i]));
+      const fromWork = must<KRow[]>(ofWork).filter((k) => !byId.has(k.id))
+        .sort((a, b) => workOrder.get(a.source_record_id)! - workOrder.get(b.source_record_id)! || a.topic_order - b.topic_order || a.line_order - b.line_order);
+      const recordOf = new Map(rows.map((x) => [x.record_id, x]));
+      const lines: MemoLine[] = [...lineIds.map((id) => byId.get(id)).filter((k): k is KRow => k !== undefined), ...fromWork]
+        .slice(0, MEMO_FIND_LIMIT)
+        .map((k) => {
+          const rec = recordOf.get(k.source_record_id);
+          return { date: seoulToday(new Date(rec?.at ?? Date.now())), recordTitle: rec?.record_title ?? null, topic: k.topic, body: k.body, quote: k.quote };
+        });
+      return { result: text(memoFindText(lines, `'${q}'${project ? ` · ${project.name}` : ""}`)) };
     })());
 
   return server;

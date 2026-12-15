@@ -35,12 +35,18 @@ export function titleFromName(name: string): string | null {
   return base || null
 }
 
-export type RecordKind = 'meeting' | 'call' | 'memo'
+export type RecordKind = 'meeting' | 'call' | 'memo' | 'work'
 export const RECORD_KINDS: { value: RecordKind; label: string }[] = [
   { value: 'meeting', label: '회의' },
   { value: 'call', label: '통화' },
   { value: 'memo', label: '혼자 메모' },
+  { value: 'work', label: '업무 메모' },
 ]
+/** 종류 아래 안내 한 줄: 업무 메모(FR-35, DEC-126)만 따로 */
+export const kindHint = (kind: RecordKind): string =>
+  kind === 'work'
+    ? '업무 메모는 회의록 대신 대화 속 업무 지식을 주제별로 바로 저장해요. 할 일은 회의처럼 ‘담당 확인’으로 검토함에 와요.'
+    : "메모는 '제가 할게요'를 내 할 일로, 회의·통화는 '담당 확인'으로 정리해요."
 /** 종류 처음 값: 제목에 '통화'가 있으면 통화, 나머지는 회의(앱 defaultKind) */
 export const defaultKind = (title: string): RecordKind => (title.includes('통화') ? 'call' : 'meeting')
 

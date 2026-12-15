@@ -4,7 +4,7 @@ import { cn } from '../lib/cn'
 import { ProcessRunner } from '../lib/processRunner'
 import { durationText } from '../rules/records'
 import { decodeText, parseTranscriptText, type ParsedText } from '../rules/transcriptText'
-import { checkFile, defaultKind, RECORD_KINDS, titleFromName, type RecordKind } from '../rules/upload'
+import { checkFile, defaultKind, kindHint, RECORD_KINDS, titleFromName, type RecordKind } from '../rules/upload'
 import { AttendeesField } from './AttendeesField'
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from './Dialog'
 import { Icons } from './icons'
@@ -180,7 +180,7 @@ export function UploadPanel({ onClose, onStarted }: { onClose: () => void; onSta
                 <div>
                   <Seg label="기록 종류" items={RECORD_KINDS} value={kind} onChange={setKind} />
                 </div>
-                <span className="text-xs text-muted">메모는 '제가 할게요'를 내 할 일로, 회의·통화는 '담당 확인'으로 정리해요.</span>
+                <span className="text-xs text-muted">{kindHint(kind)}</span>
               </div>
             </div>
             {kind !== 'memo' && (

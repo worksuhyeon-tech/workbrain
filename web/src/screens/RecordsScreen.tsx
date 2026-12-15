@@ -61,7 +61,7 @@ export function RecordsScreen() {
     if (progressKey) reload()
   }, [progressKey, reload])
 
-  const items: Item[] = useMemo(() => (data?.records ?? []).map((r) => ({ r, stage: recordStage(r.job, r.proposals) })), [data])
+  const items: Item[] = useMemo(() => (data?.records ?? []).map((r) => ({ r, stage: recordStage(r.job, r.proposals, r.channel === 'claude') })), [data])
   const names = useMemo(() => new Map((data?.projects ?? []).map((p) => [p.id, p])), [data])
   // 거르기 목록: 기록이 하나라도 연결된 프로젝트만(이름순)
   const filterProjects = useMemo(
@@ -163,12 +163,14 @@ export function RecordsScreen() {
 /** 목업 .rec-row: 종류 아이콘 · 제목·덧말·프로젝트 칩 · 오른쪽 상태 칩과 덧말 */
 function RecordRow({ item: { r, stage }, names }: { item: Item; names: Map<string, ProjectName> }) {
   const chip = stageChip(stage, r.job)
-  const note = stageNote(stage, r.proposals)
-  const time = r.at ? seoulTime(r.at) : null
+  const note = stageNote(stage, r.proposals, r.kind === 'work')
+  // Claude로 넣은 업무 메모는 대화한 날짜만 안다(날짜는 묶음 머리에 있음)
+  const time = r.at && r.channel !== 'claude' ? seoulTime(r.at) : null
   const kind = r.channel ? CHANNEL_LABEL[r.channel] : undefined
   const meta = [
     time,
     kind && (r.durationSec ? `${kind} ${durationText(r.durationSec)}` : kind),
+    r.kind === 'work' && '업무 메모',
     r.attendees.length > 0 && r.attendees.join('·'),
     r.audioPurged && '원본 음성 만료',
   ].filter(Boolean)
@@ -179,7 +181,7 @@ function RecordRow({ item: { r, stage }, names }: { item: Item; names: Map<strin
 
   return (
     <Link to={`/records/${r.id}`} className="flex items-center gap-4 px-5 py-4 text-ink no-underline hover:bg-surface">
-      <span className="grid w-6 flex-none place-items-center text-muted">{r.channel === 'call-share' ? <Icons.phone /> : r.channel === 'text-import' ? <Icons.doc /> : <Icons.mic />}</span>
+      <span className="grid w-6 flex-none place-items-center text-muted">{r.channel === 'call-share' ? <Icons.phone /> : r.channel === 'text-import' || r.channel === 'claude' ? <Icons.doc /> : <Icons.mic />}</span>
       <div className="min-w-0 flex-1">
         <div className="truncate text-[15px] font-bold">{r.title}</div>
         {meta.length > 0 && <div className="mt-0.5 text-[13px] text-muted">{meta.join(' · ')}</div>}

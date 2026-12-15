@@ -1,4 +1,5 @@
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL, supabase } from '../lib/supabase'
+import type { KnowledgeLine } from '../rules/knowledge'
 import { recordProjectIds, type JobBrief, type ProposalBrief, type Segment } from '../rules/records'
 
 /*
@@ -35,6 +36,8 @@ export interface RecordListRow {
   id: string
   title: string
   channel: string | null
+  /** meeting · call · memo · work(업무 메모) */
+  kind: string
   /** 회의 시각(모르면 올린 시각) */
   at: string | null
   attendees: string[]
@@ -49,7 +52,7 @@ export interface RecordListRow {
 
 // 관계 이름을 적는다: source_project_link가 기록·전사·분석을 모두 잇는 표라, 이름 없이는 길이 둘로 보여 서버가 거부한다
 const LIST_COLUMNS =
-  'id,title,channel,occurred_at,ingested_at,classification,attendees,' +
+  'id,title,channel,record_kind,occurred_at,ingested_at,classification,attendees,' +
   'audio_asset(duration_sec,purged_at),processing_job(stage,stage_state),source_project_link(project_id,status,item_ref),' +
   'transcript_version!transcript_version_source_record_id_fkey(analysis_run!analysis_run_input_transcript_version_id_fkey(change_proposal(status,target_type,target_id)))'
 
@@ -57,6 +60,7 @@ interface ListRaw {
   id: string
   title: string | null
   channel: string | null
+  record_kind: string
   occurred_at: string | null
   ingested_at: string | null
   classification: string | null
@@ -81,6 +85,7 @@ export async function loadRecords(): Promise<{ records: RecordListRow[]; project
         id: r.id,
         title: r.title?.trim() || '제목 없는 기록',
         channel: r.channel,
+        kind: r.record_kind,
         at: r.occurred_at ?? r.ingested_at,
         attendees: r.attendees ?? [],
         classification: r.classification,
@@ -104,6 +109,8 @@ export interface RecordInfo {
   occurred_at: string | null
   ingested_at: string | null
   classification: string | null
+  /** meeting · call · memo · work(업무 메모, FR-35) */
+  record_kind: string
   attendees: string[]
   durationSec: number | null
   job: JobBrief | null
@@ -170,6 +177,8 @@ export interface RecordDetail {
   guidelineRev: number | null
   /** 내 이름·호칭(DEC-49): 담당 고르기의 팔로업 목록에서 뺀다 */
   myNames: string[]
+  /** 업무 메모의 지식 줄(FR-35). 다른 종류는 빈 목록 */
+  knowledge: KnowledgeLine[]
 }
 
 interface InfoRaw extends Omit<RecordInfo, 'title' | 'attendees' | 'durationSec' | 'job'> {
@@ -192,7 +201,7 @@ interface SuggestionRaw {
 export async function loadRecordDetail(id: string): Promise<RecordDetail | null> {
   const infoRes = await supabase
     .from('source_record')
-    .select('id,title,channel,occurred_at,ingested_at,classification,attendees,audio_asset(duration_sec),processing_job(stage,stage_state,last_error)')
+    .select('id,title,channel,occurred_at,ingested_at,classification,record_kind,attendees,audio_asset(duration_sec),processing_job(stage,stage_state,last_error)')
     .eq('id', id)
   const raw = must<InfoRaw[]>(infoRes, 'load record')[0]
   if (!raw) return null
@@ -207,7 +216,7 @@ export async function loadRecordDetail(id: string): Promise<RecordDetail | null>
     return t ? { content: t.content!, segments: t.segments ?? [] } : null
   }
 
-  const [meetings, approved, runs, links, suggestions, projects, openTasks, settings] = await Promise.all([
+  const [meetings, approved, runs, links, suggestions, projects, openTasks, settings, knowledge] = await Promise.all([
     tvIds.length
       ? supabase.from('meeting_version').select('id,fields,document,guideline_rev,guideline_imported_at,state,approved_at').in('transcript_version_id', tvIds).order('created_at', { ascending: false }).limit(1)
       : Promise.resolve({ data: [], error: null }),
@@ -226,6 +235,10 @@ export async function loadRecordDetail(id: string): Promise<RecordDetail | null>
     supabase.from('project').select('id,name,archived_at'),
     supabase.from('task').select('title').neq('status', 'done'),
     supabase.from('settings').select('guideline_rev,my_names'),
+    // 지식 줄 표(0051)는 업무 메모일 때만 읽는다
+    raw.record_kind === 'work'
+      ? supabase.from('knowledge_line').select('id,topic,topic_order,line_order,body,quote,edited_at').eq('source_record_id', id).order('topic_order').order('line_order')
+      : Promise.resolve({ data: [], error: null }),
   ])
   const meeting = must<MeetingRow[]>(meetings, 'load meeting')[0] ?? null
   const runIds = must<{ id: string }[]>(runs, 'load runs').map((r) => r.id)
@@ -245,6 +258,7 @@ export async function loadRecordDetail(id: string): Promise<RecordDetail | null>
       occurred_at: raw.occurred_at,
       ingested_at: raw.ingested_at,
       classification: raw.classification,
+      record_kind: raw.record_kind,
       attendees: raw.attendees ?? [],
       durationSec: audio?.duration_sec ?? null,
       job: one(raw.processing_job),
@@ -270,6 +284,8 @@ export async function loadRecordDetail(id: string): Promise<RecordDetail | null>
     openTaskTitles: new Set(openTasks.error ? [] : (openTasks.data as { title: string }[]).map((t) => t.title.trim())),
     guidelineRev: settings.error ? null : ((settings.data as { guideline_rev: number }[])[0]?.guideline_rev ?? null),
     myNames: settings.error ? [] : ((settings.data as { my_names: string[] | null }[])[0]?.my_names ?? []),
+    // 업무 메모의 본문이라 못 읽으면 화면 전체를 실패로 둔다
+    knowledge: must<KnowledgeLine[]>(knowledge, 'load knowledge'),
   }
 }
 
@@ -297,6 +313,11 @@ export async function rejectProposal(p: Pick<ProposalRow, 'id' | 'revision'>, co
 }
 
 /** 기록 제목(1~200자, 서버 제약). 회의록·검토함은 기록 제목을 따라 보여 준다 */
+/** 지식 줄 고치기(글) · 지우기(null). 서버 wb_edit_knowledge(0051): edited · unchanged · deleted */
+export async function editKnowledge(id: string, body: string | null): Promise<string> {
+  return must<string>(await supabase.rpc('wb_edit_knowledge', { p_id: id, p_body: body }), 'edit knowledge')
+}
+
 export async function renameRecord(id: string, title: string): Promise<void> {
   must(await supabase.from('source_record').update({ title }).eq('id', id), 'rename record')
 }

@@ -28,7 +28,9 @@ export interface ProposalBrief {
 export type RecordStage = 'processing' | 'failed' | 'review' | 'done'
 export type Tone = 'good' | 'warn' | 'crit' | 'info' | 'mute'
 
-export function recordStage(job: JobBrief | null, proposals: ProposalBrief[]): RecordStage {
+/** Claude로 넣은 업무 메모(FR-35)는 처리 작업 없이 바로 저장돼 '정리 끝' */
+export function recordStage(job: JobBrief | null, proposals: ProposalBrief[], fromClaude = false): RecordStage {
+  if (fromClaude) return 'done'
   if (job?.stage_state === 'FAILED') return 'failed'
   if (job?.stage !== 'REVIEWABLE') return 'processing'
   return proposals.some((p) => p.status === 'pending') ? 'review' : 'done'
@@ -50,8 +52,8 @@ export function stageChip(stage: RecordStage, job: JobBrief | null): { text: str
 
 const isNewTask = (p: ProposalBrief) => p.target_type === 'task' && !p.target_id
 
-/** 상태 칩 아래 덧말(목업): '할 일 후보 5 · 변경 2' / '할 일 3 추가됨' / '회의록만 보관'. 처리 중·실패는 없음 */
-export function stageNote(stage: RecordStage, proposals: ProposalBrief[]): string | null {
+/** 상태 칩 아래 덧말(목업): '할 일 후보 5 · 변경 2' / '할 일 3 추가됨' / '회의록만 보관'(업무 메모는 '업무 지식만 보관'). 처리 중·실패는 없음 */
+export function stageNote(stage: RecordStage, proposals: ProposalBrief[], work = false): string | null {
   if (stage === 'review') {
     const pending = proposals.filter((p) => p.status === 'pending')
     const fresh = pending.filter(isNewTask).length
@@ -60,7 +62,7 @@ export function stageNote(stage: RecordStage, proposals: ProposalBrief[]): strin
   }
   if (stage === 'done') {
     const added = proposals.filter((p) => p.status === 'approved' && isNewTask(p)).length
-    return added > 0 ? `할 일 ${added} 추가됨` : '회의록만 보관'
+    return added > 0 ? `할 일 ${added} 추가됨` : work ? '업무 지식만 보관' : '회의록만 보관'
   }
   return null
 }
@@ -81,7 +83,7 @@ export function inFilter(stage: RecordStage, f: RecordFilter): boolean {
 }
 
 /** 기록 머리·목록에 쓰는 종류 이름(앱 RecordMetaPill) */
-export const CHANNEL_LABEL: Record<string, string> = { recording: '녹음', upload: '가져온 파일', 'call-share': '통화', 'text-import': '받아쓴 글' }
+export const CHANNEL_LABEL: Record<string, string> = { recording: '녹음', upload: '가져온 파일', 'call-share': '통화', 'text-import': '받아쓴 글', claude: 'Claude' }
 
 /** 42분 · 1시간 47분 · 1시간 · 1분 미만(앱 durationText) */
 export function durationText(sec: number): string {

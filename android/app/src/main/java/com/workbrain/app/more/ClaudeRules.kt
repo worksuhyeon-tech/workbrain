@@ -27,6 +27,8 @@ private val TOOL_LABEL = mapOf(
     "find_tasks" to "할 일 찾기",
     "suggest_task" to "검토함 제안",
     "suggest_change" to "검토함 제안",
+    "save_work_memo" to "업무 메모 저장",
+    "find_work_memo" to "업무 메모 찾기",
 )
 
 private fun seoul(iso: String) = runCatching { OffsetDateTime.parse(iso).atZoneSameInstant(SEOUL) }.getOrNull()

@@ -4,7 +4,8 @@
  */
 
 /**
- * 검색 결과 한 줄(서버 wb_search). kind: task · record · resource · proposal(검토 대기 할 일 후보).
+ * 검색 결과 한 줄(서버 wb_search). kind: task · record · resource · proposal(검토 대기 할 일 후보) ·
+ * knowledge(업무 메모 지식 줄 — 제목 칸이 줄 글) · work(제목이 맞은 업무 메모 기록, FR-35).
  * snippet은 제목이 아닌 곳에서 맞았을 때 그 앞뒤 조각, at은 기록·후보 = 회의 시각, 할 일·자료 = 만든 시각
  */
 export interface SearchRow {
@@ -33,6 +34,8 @@ export const KIND_TASK = 'task'
 export const KIND_RECORD = 'record'
 export const KIND_RESOURCE = 'resource'
 export const KIND_PROPOSAL = 'proposal'
+export const KIND_KNOWLEDGE = 'knowledge'
+export const KIND_WORK = 'work'
 
 /** 서버와 같은 규칙: 두 글자 미만이면 찾지 않고, 100자까지 */
 export const SEARCH_MIN = 2
@@ -135,12 +138,13 @@ export function kindLabel(kind: string): string {
   if (kind === KIND_PROPOSAL) return '할 일 후보'
   if (kind === KIND_RECORD) return '회의록'
   if (kind === KIND_RESOURCE) return '자료'
+  if (kind === KIND_KNOWLEDGE || kind === KIND_WORK) return '업무 메모'
   return '기타'
 }
 
 /**
  * 누르면 갈 주소: 할 일 → 속한 프로젝트·반복실행 상세(정리 안 됨이면 모든 할 일)에서 그 줄을 칠한다(?task=),
- * 자료 → 그 자료, 회의록·후보 → 기록 상세. 기록 ID가 없는 줄은 갈 곳이 없다(null)
+ * 자료 → 그 자료, 회의록·후보·업무 메모 → 기록 상세(지식 줄은 그 줄을 칠한다 ?line=). 기록 ID가 없는 줄은 갈 곳이 없다(null)
  */
 export function targetOf(row: SearchRow): string | null {
   if (row.kind === KIND_TASK) {
@@ -148,6 +152,8 @@ export function targetOf(row: SearchRow): string | null {
     return `/projects${key}?task=${row.id}`
   }
   if (row.kind === KIND_RESOURCE) return `/projects/r:${row.id}`
-  if (row.kind === KIND_RECORD || row.kind === KIND_PROPOSAL) return row.record_id ? `/records/${row.record_id}` : null
+  if (!row.record_id) return null
+  if (row.kind === KIND_KNOWLEDGE) return `/records/${row.record_id}?line=${row.id}`
+  if (row.kind === KIND_RECORD || row.kind === KIND_PROPOSAL || row.kind === KIND_WORK) return `/records/${row.record_id}`
   return null
 }

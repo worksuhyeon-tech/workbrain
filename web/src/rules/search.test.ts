@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest'
 import {
   canSearch,
   cleanQuery,
+  KIND_KNOWLEDGE,
   KIND_PROPOSAL,
   KIND_RECORD,
   KIND_RESOURCE,
   KIND_TASK,
+  KIND_WORK,
   matchRanges,
+  kindLabel,
   metaDate,
   periodSince,
   relaxOptions,
@@ -102,6 +105,12 @@ describe('검색(SearchQueryTest)', () => {
     expect(targetOf(row(KIND_PROPOSAL, 'c', null, { record_id: 'R1', record_title: '주간 합성 회의' }))).toBe('/records/R1')
     expect(targetOf(row(KIND_RECORD, 'R2', null, { record_id: 'R2' }))).toBe('/records/R2')
     expect(targetOf(row(KIND_RECORD, 'R3', null))).toBeNull()
+    // 업무 메모(FR-35): 지식 줄은 그 줄을 칠하고, 제목이 맞은 기록은 기록 상세
+    expect(targetOf(row(KIND_KNOWLEDGE, 'K1', null, { record_id: 'R4' }))).toBe('/records/R4?line=K1')
+    expect(targetOf(row(KIND_WORK, 'R5', null, { record_id: 'R5' }))).toBe('/records/R5')
+    expect(kindLabel(KIND_KNOWLEDGE)).toBe('업무 메모')
+    expect(kindLabel(KIND_WORK)).toBe('업무 메모')
+    expect(metaDate(row(KIND_KNOWLEDGE, 'K1', '2026-12-14T15:00:00+00:00'))).toBe('12/15')
   })
 
   it('메타 날짜는 서울 날짜, 할 일과 자료는 만든 날', () => {

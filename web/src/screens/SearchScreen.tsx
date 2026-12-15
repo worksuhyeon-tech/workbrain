@@ -8,10 +8,12 @@ import { cn } from '../lib/cn'
 import type { Place } from '../rules/place'
 import {
   cleanQuery,
+  KIND_KNOWLEDGE,
   KIND_PROPOSAL,
   KIND_RECORD,
   KIND_RESOURCE,
   KIND_TASK,
+  KIND_WORK,
   KINDS,
   kindLabel,
   matchRanges,
@@ -39,10 +41,11 @@ const TYPE_PAUSE_MS = 400
 // 웹에는 기록 휴지통이 없다(휴대폰 기기에만, DEC-51)
 const NO_TRASH: ReadonlySet<string> = new Set()
 
-/** 결과 카드 종류 칩 색(앱 kindTone, 11/12 사용자): 할 일·후보 파랑, 회의록 보라, 자료 베이지(경고 톤) */
+/** 결과 카드 종류 칩 색(앱 kindTone, 11/12 사용자): 할 일·후보 파랑, 회의록 보라, 자료 베이지(경고 톤), 업무 메모 초록(목업 ⑦) */
 function kindChip(kind: string): string {
   if (kind === KIND_RECORD) return 'bg-purple-soft text-purple'
   if (kind === KIND_RESOURCE) return 'bg-warn-soft text-warn'
+  if (kind === KIND_KNOWLEDGE || kind === KIND_WORK) return 'bg-good-soft text-good'
   return 'bg-info-soft text-info'
 }
 
@@ -304,7 +307,8 @@ function ResultCard({ rows, q, emptyText }: { rows: SearchRow[]; q: string; empt
 function ResultRow({ row, q }: { row: SearchRow; q: string }) {
   const to = targetOf(row)
   const placeName = row.place_name ?? (row.kind === KIND_TASK ? UNSORTED : null)
-  const from = row.kind === KIND_PROPOSAL && row.record_title ? `회의 ‘${row.record_title}’` : null
+  // 출처: 후보는 '회의 ‘제목’', 지식 줄은 기록 제목 그대로(제목 자리에 줄 글이 있어서, 목업 ⑦)
+  const from = !row.record_title ? null : row.kind === KIND_PROPOSAL ? `회의 ‘${row.record_title}’` : row.kind === KIND_KNOWLEDGE ? row.record_title : null
   const meta = [metaDate(row), row.draft ? '초안' : null, from].filter((x): x is string => x !== null)
   const body = (
     <>

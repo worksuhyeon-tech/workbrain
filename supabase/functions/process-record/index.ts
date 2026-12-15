@@ -15,6 +15,7 @@ import { cleanLinks, LINK_DONE_VERSIONS, LINK_PROMPT, LINK_PROMPT_VERSION, LINK_
 import { buildExtractInput, cleanRecipients, normName, resolveOwner } from "./extract.ts";
 import { basisOf, buildStateInput, cleanState, STATE_PROMPT, STATE_PROMPT_VERSION, STATE_SCHEMA, type StateNow } from "./state.ts";
 import { catchUpDecisions, sweepDecisions } from "./decision-run.ts";
+import { saveKnowledge } from "./knowledge-run.ts";
 import { buildHeadInput, cleanHeads, PLAN_HEAD_PROMPT, PLAN_HEAD_SCHEMA, PLAN_HEAD_VERSION } from "./plan-head.ts";
 import { loadPlanInput } from "./plan-data.ts";
 import { applyHeads, buildWorkPlan, headInputs, type PlanKind, type WorkPlan } from "../_shared/work-plan.ts";
@@ -120,6 +121,9 @@ Deno.serve(withCors(async (req) => {
   // 회의록 만들기(FR-30): 작업 단계와 별개로 이 호출 안에서 바로 만든다.
   // 같은 요청 열쇠로 다시 오면(이동 중 끊겨 앱 작업이 다시 돎) 다시 만들지 않는다(DEC-79). 열쇠가 없는 옛 앱은 부를 때마다 새 요청
   if (action === "document") {
+    // 업무 메모(FR-35)는 회의록 문서 자리에 업무 지식이 있어 만들지 않는다(DEC-126)
+    const { data: kind } = await db.from("source_record").select("record_kind").eq("id", recordId).eq("owner_id", uid).maybeSingle();
+    if (kind?.record_kind === "work") return reply(200, { error: "업무 메모는 회의록 대신 업무 지식을 만들어요" });
     const key = /^[0-9a-f-]{36}$/i.test(requestKey) ? requestKey : crypto.randomUUID();
     const { data: claim, error: claimError } = await db.rpc("wb_claim_document", { p_job_id: job.id, p_key: key });
     if (claimError) console.error("document claim failed", claimError.message);
@@ -431,13 +435,31 @@ async function runExtract(db: SupabaseClient, uid: string, recordId: string, job
   const vocab = await loadVocab(db, uid);
   const myNames = new Set((await loadMyNames(db, uid)).map(normName).filter(Boolean));
 
-  // 화자 이름이 있으면 줄마다 붙인다(DEC-76). 번호 화자·화자 없는 기록은 지금처럼 문장만
+  // 화자 이름이 있으면 줄마다 붙인다(DEC-76). 번호 화자·화자 없는 기록은 지금처럼 문장만.
+  // 업무 메모는 할 일·결정을 회의처럼 뽑는다(지시문에는 '회의'로 — 먼저 시험과 같음, 담당은 회의 규칙)
   const user = buildExtractInput({
-    recordKind: rec.record_kind, occurredAt: new Date(rec.occurred_at ?? rec.ingested_at), places,
+    recordKind: rec.record_kind === "work" ? "meeting" : rec.record_kind, occurredAt: new Date(rec.occurred_at ?? rec.ingested_at), places,
     attendees: rec.attendees ?? [], vocab, segments, myNames,
   });
 
-  const call = await callExtract(db, uid, cycle, user, job.last_error, deadline);
+  // 업무 메모(FR-35, DEC-126): 지식 정리를 뽑기와 동시에 돌려 함수 시간 안에 든다. 지식 줄은 끝나는 대로 저장되고,
+  // 실패는 뽑기가 끝난 뒤 던져 단계를 다시 돌게 한다(그때 이미 저장한 지식은 다시 부르지 않음)
+  const knowledgeFailure: Promise<unknown> = rec.record_kind === "work"
+    ? saveKnowledge(db, uid, cycle, {
+      recordId, tvId: tv.id, title: rec.title, occurredAt: new Date(rec.occurred_at ?? rec.ingested_at), segments, vocab, myNames,
+    }, deadline).then(() => null, (e) => e ?? new Error("업무 지식 정리 실패"))
+    : Promise.resolve(null);
+  let call: Extracted;
+  try {
+    call = await callExtract(db, uid, cycle, user, job.last_error, deadline);
+  } catch (e) {
+    // 뽑기가 실패해도 지식 저장이 끝날 때까지 기다린다(응답 뒤에 함수가 멈추면 저장이 끊김).
+    // 던지는 것은 뽑기 오류 — 다음 호출이 luna로 바꿀지(SONNET_LATE)를 이 오류로 정한다
+    await knowledgeFailure;
+    throw e;
+  }
+  const knowledgeError = await knowledgeFailure;
+  if (knowledgeError) throw knowledgeError;
   const usage = call.usage;
   let out: Record<string, unknown>;
   try { out = JSON.parse(call.text); } catch { throw new Error("분석 결과 형식이 맞지 않아요"); }

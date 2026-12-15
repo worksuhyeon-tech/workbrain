@@ -40,6 +40,9 @@ describe('기록 목록 상태', () => {
     expect(recordStage({ stage: 'EXTRACT', stage_state: 'RUNNING' }, [p('pending')])).toBe('processing')
     expect(recordStage(DONE, [p('approved'), p('pending')])).toBe('review')
     expect(recordStage(DONE, [p('approved'), p('rejected')])).toBe('done')
+    // Claude로 넣은 업무 메모는 처리 작업이 없어도 정리 끝
+    expect(recordStage(null, [], true)).toBe('done')
+    expect(stageNote('done', [], true)).toBe('업무 지식만 보관')
   })
 
   it('처리 중 칩은 지금 단계로', () => {
