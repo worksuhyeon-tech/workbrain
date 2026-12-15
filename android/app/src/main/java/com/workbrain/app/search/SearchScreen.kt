@@ -397,8 +397,7 @@ private fun ResultRow(row: SearchRow, q: String, selected: Boolean, onOpen: (Sea
                     Text(place, fontSize = 12.sp, color = Wb.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 4.dp))
                 }
             }
-            val from = if (row.kind == KIND_PROPOSAL) row.recordTitle?.let { "회의 ‘$it’" } else null
-            listOfNotNull(metaDate(row), "초안".takeIf { row.draft }, from).forEach { part ->
+            listOfNotNull(metaDate(row), "초안".takeIf { row.draft }, metaSource(row)).forEach { part ->
                 Text("· $part", fontSize = 12.sp, color = Wb.colors.muted, modifier = Modifier.align(Alignment.CenterVertically))
             }
             if (row.audioExpired) WbChip("원본 음성 만료", Tone.Mute, Modifier.align(Alignment.CenterVertically))

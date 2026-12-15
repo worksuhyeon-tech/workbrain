@@ -11,6 +11,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.encodeURLParameter
 import io.ktor.http.isSuccess
+import com.workbrain.app.record.KnowledgeLine
 import com.workbrain.app.record.TranscriptText
 import com.workbrain.app.tasks.ApprovedNotes
 import com.workbrain.app.tasks.BriefMemory
@@ -250,10 +251,16 @@ class GuidelineRejected(reason: String) : Exception(reason)
     /** AI가 붙이고 사용자가 고치는 분류: work · personal · uncertain(FR-06). 처리 전이면 null */
     val classification: String? = null,
     val channel: String? = null,
+    /** meeting · call · memo · work(업무 메모, FR-35) */
+    @SerialName("record_kind") val recordKind: String? = null,
     @SerialName("occurred_at") val occurredAt: String? = null,
     @SerialName("ingested_at") val ingestedAt: String? = null,
     @SerialName("audio_asset") val audio: JsonElement? = null,
 ) {
+    val isWorkMemo: Boolean get() = recordKind == "work"
+    /** Claude 커넥터로 넣은 업무 메모(음성·전사·할 일 후보 없이 지식 줄만) */
+    val fromClaude: Boolean get() = channel == "claude"
+
     /** 음성 길이(초). 받아쓴 글만 가져온 기록은 음성이 없어 null */
     val durationSec: Int? get() = audio?.let { el ->
         // 기록당 음성은 하나라 PostgREST가 객체나 한 칸짜리 배열로 준다
@@ -261,6 +268,15 @@ class GuidelineRejected(reason: String) : Exception(reason)
         (obj["duration_sec"] as? JsonPrimitive)?.intOrNull
     }
 }
+
+/** 기록 탭 'Claude에서 넣은 업무 메모' 한 줄: 제목 · 대화한 날 · 지식 줄들의 주제 순서(주제 N · 줄 N을 센다) */
+@Serializable data class ClaudeMemoRow(
+    val id: String,
+    val title: String? = null,
+    @SerialName("occurred_at") val occurredAt: String? = null,
+    @SerialName("knowledge_line") val lines: List<TopicOrderRow> = emptyList(),
+)
+@Serializable data class TopicOrderRow(@SerialName("topic_order") val topicOrder: Int)
 
 /** 서버가 만든 회의록 Word. meetingDate = 회의 날짜(서울, YYYY-MM-DD), draft = 승인 전 문서 */
 class MinutesWord(val bytes: ByteArray, val meetingDate: String, val draft: Boolean)
@@ -777,9 +793,41 @@ object Server {
      * 명단은 처리가 끝난 뒤에도 기록 상세에서 고칠 수 있다(DEC-59)
      */
     suspend fun recordInfo(recordId: String): RecordInfoRow =
-        db.from("source_record").select(Columns.raw("attendees,classification,channel,occurred_at,ingested_at,audio_asset(duration_sec)")) {
+        db.from("source_record").select(Columns.raw("attendees,classification,channel,record_kind,occurred_at,ingested_at,audio_asset(duration_sec)")) {
             filter { eq("id", recordId) }
         }.decodeSingle<RecordInfoRow>()
+
+    /** 업무 메모의 지식 줄(FR-35): 주제 순서·줄 순서대로 */
+    suspend fun knowledge(recordId: String): List<KnowledgeLine> =
+        db.from("knowledge_line").select(Columns.list("id", "topic", "topic_order", "line_order", "body", "quote", "edited_at")) {
+            filter { eq("source_record_id", recordId) }
+            order("topic_order", Order.ASCENDING)
+            order("line_order", Order.ASCENDING)
+        }.decodeList<KnowledgeLine>()
+
+    /** 지식 줄 고치기(글) · 지우기(null). 서버 wb_edit_knowledge(0051): edited · unchanged · deleted, 1~300자 아니면 WB400 */
+    suspend fun editKnowledge(lineId: String, body: String?): String? =
+        db.postgrest.rpc("wb_edit_knowledge", buildJsonObject {
+            put("p_id", lineId)
+            put("p_body", body?.let(::JsonPrimitive) ?: JsonNull)
+        }).decodeAs<JsonElement>().jsonPrimitive.contentOrNull
+
+    /**
+     * 기록 탭 'Claude에서 넣은 업무 메모'(목업 ⑥): 대화한 날 최근 것부터 offset부터 count개.
+     * 같은 날이 여럿이면 늦게 넣은 것부터(더 보기로 이어 읽어도 겹치거나 빠지지 않게 id까지 순서를 정한다)
+     */
+    suspend fun claudeWorkMemos(offset: Int, count: Int): List<ClaudeMemoRow> =
+        db.from("source_record").select(Columns.raw("id,title,occurred_at,knowledge_line(topic_order)")) {
+            filter {
+                eq("channel", "claude")
+                eq("record_kind", "work")
+                exact("archived_at", null)
+            }
+            order("occurred_at", Order.DESCENDING)
+            order("ingested_at", Order.DESCENDING)
+            order("id", Order.DESCENDING)
+            range(offset.toLong(), (offset + count - 1).toLong())
+        }.decodeList<ClaudeMemoRow>()
 
     /** 분류 고치기(FR-06, DEC-75). 개인으로 바꾸면 그 기록에는 새 연결 제안을 만들지 않는다 */
     suspend fun setClassification(recordId: String, value: String) {

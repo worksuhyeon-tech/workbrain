@@ -67,6 +67,12 @@ const val KIND_TASK = "task"
 const val KIND_RECORD = "record"
 const val KIND_RESOURCE = "resource"
 const val KIND_PROPOSAL = "proposal"
+/** 업무 메모(FR-35): 지식 한 줄 · 제목이 맞은 업무 메모 기록. 종류 칩 거르기에는 넣지 않는다(웹과 같음, '전체'에서 보임) */
+const val KIND_KNOWLEDGE = "knowledge"
+const val KIND_WORK = "work"
+
+/** 기록에 딸린 결과: 이 기기 휴지통에 넣은 기록이면 빼고, 누르면 기록 상세로 간다 */
+private val RECORD_KINDS = setOf(KIND_RECORD, KIND_PROPOSAL, KIND_KNOWLEDGE, KIND_WORK)
 
 /**
  * 위에 보일 결과(최근 것부터, 종류를 섞어)와 아래에 접어 둘 검토 대기 할 일 후보.
@@ -82,7 +88,7 @@ private fun instantOf(at: String?): Instant? = at?.let { runCatching { OffsetDat
  */
 fun splitResults(rows: List<SearchRow>, trashedRecordIds: Set<String>): SearchResults {
     val shown = rows
-        .filterNot { (it.kind == KIND_RECORD || it.kind == KIND_PROPOSAL) && it.recordId in trashedRecordIds }
+        .filterNot { it.kind in RECORD_KINDS && it.recordId in trashedRecordIds }
         .sortedByDescending { instantOf(it.at) ?: Instant.MIN }
     val isCandidate = { r: SearchRow -> r.kind == KIND_PROPOSAL }
     return SearchResults(shown.filterNot(isCandidate), shown.filter(isCandidate))
@@ -110,10 +116,11 @@ fun metaDate(row: SearchRow): String? {
     return if (row.kind == KIND_TASK || row.kind == KIND_RESOURCE) "$day 만듦" else day
 }
 
-/** 결과 카드 종류 칩 색(11/12 사용자): 할 일·후보 파랑, 회의록 보라, 자료 베이지(경고 톤 — 예전 '초안' 칩 색) */
+/** 결과 카드 종류 칩 색(11/12 사용자): 할 일·후보 파랑, 회의록 보라, 자료 베이지(경고 톤 — 예전 '초안' 칩 색), 업무 메모 초록(목업 ⑦) */
 fun kindTone(kind: String): Tone = when (kind) {
     KIND_RECORD -> Tone.Purple
     KIND_RESOURCE -> Tone.Warn
+    KIND_KNOWLEDGE, KIND_WORK -> Tone.Good
     else -> Tone.Info
 }
 
@@ -123,25 +130,34 @@ fun kindLabel(kind: String): String = when (kind) {
     KIND_PROPOSAL -> "할 일 후보"
     KIND_RECORD -> "회의록"
     KIND_RESOURCE -> "자료"
+    KIND_KNOWLEDGE, KIND_WORK -> "업무 메모"
     else -> "기타"
 }
 
 /** 누르면 갈 곳 */
 sealed interface SearchTarget {
-    /** 기록 상세(회의록·기록·후보) */
-    data class Record(val recordId: String, val title: String) : SearchTarget
+    /** 기록 상세(회의록·기록·후보·업무 메모). focusLineId: '업무 지식'에서 찾아 칠할 지식 줄(FR-35) */
+    data class Record(val recordId: String, val title: String, val focusLineId: String? = null) : SearchTarget
     /** 프로젝트 탭의 그 항목('p:ID'·'a:ID'·'r:ID', 정리 안 된 할 일은 'all'). focusTaskId: 그 상세에서 찾아 칠할 할 일 */
     data class Projects(val key: String, val focusTaskId: String? = null) : SearchTarget
 }
 
 /**
  * 할 일 → 속한 프로젝트·반복실행 상세(사용자 결정, 정리 안 됨이면 모든 할 일)로 가서 그 줄을 칠한다, 자료 → 그 자료,
- * 회의록·후보 → 기록 상세. 기록 ID가 없는 줄은 갈 곳이 없다(null)
+ * 회의록·후보·업무 메모 기록 → 기록 상세, 지식 줄 → 기록 상세 '업무 지식'의 그 줄. 기록 ID가 없는 줄은 갈 곳이 없다(null)
  */
 fun targetOf(row: SearchRow): SearchTarget? = when (row.kind) {
     KIND_TASK -> SearchTarget.Projects(row.projectId?.let { "p:$it" } ?: row.areaId?.let { "a:$it" } ?: "all", focusTaskId = row.id)
     KIND_RESOURCE -> SearchTarget.Projects("r:${row.id}")
-    KIND_RECORD, KIND_PROPOSAL -> row.recordId?.let { SearchTarget.Record(it, recordTitle(row)) }
+    KIND_RECORD, KIND_PROPOSAL, KIND_WORK -> row.recordId?.let { SearchTarget.Record(it, recordTitle(row)) }
+    KIND_KNOWLEDGE -> row.recordId?.let { SearchTarget.Record(it, recordTitle(row), focusLineId = row.id) }
+    else -> null
+}
+
+/** 덧말 끝 출처: 후보는 "회의 ‘제목’", 지식 줄은 기록 제목(제목 자리에 줄 글이 있어서). 그 밖은 없음 */
+fun metaSource(row: SearchRow): String? = when (row.kind) {
+    KIND_PROPOSAL -> row.recordTitle?.let { "회의 ‘$it’" }
+    KIND_KNOWLEDGE -> row.recordTitle
     else -> null
 }
 

@@ -71,6 +71,7 @@ import com.workbrain.app.search.SearchPanePlaceholder
 import com.workbrain.app.search.SearchScreen
 import com.workbrain.app.search.SearchState
 import com.workbrain.app.search.SearchTarget
+import com.workbrain.app.review.KnowledgeFocus
 import com.workbrain.app.tasks.TaskFocus
 import com.workbrain.app.today.TodayNav
 import com.workbrain.app.today.TodayScreen
@@ -190,10 +191,11 @@ fun MainShell() {
     var planStart by remember { mutableStateOf<PlanKind?>(null) }
     // 🔍(오늘·프로젝트·기록 탭): 새로 연다. 프로젝트·반복실행 상세에서 열면 그곳으로 미리 거른다
     val openSearch: (Place?) -> Unit = { scope -> search.reset(scope); detailId = null; searchOpen = true }
-    // 검색 결과를 누르면: 회의록·기록·후보는 기록 상세(검색 위에, 뒤로 가면 결과 그대로), 할 일·자료는 프로젝트 탭의 그 항목(검색은 닫음, 할 일은 그 줄을 칠함)
+    // 검색 결과를 누르면: 회의록·기록·후보·업무 메모는 기록 상세(검색 위에, 뒤로 가면 결과 그대로), 할 일·자료는 프로젝트 탭의 그 항목(검색은 닫음, 할 일은 그 줄을 칠함)
     val openFromSearch: (SearchTarget) -> Unit = { t ->
         when (t) {
-            is SearchTarget.Record -> open(t.recordId, t.title)
+            // 지식 줄(FR-35)이면 기록 상세 '업무 지식'에서 그 줄까지 내려 칠한다
+            is SearchTarget.Record -> { t.focusLineId?.let(KnowledgeFocus::request); open(t.recordId, t.title) }
             is SearchTarget.Projects -> {
                 t.focusTaskId?.let(TaskFocus::request)
                 searchOpen = false; detailId = null; projectsStart = t.key; tab = Tab.PROJECTS

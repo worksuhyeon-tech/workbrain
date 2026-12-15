@@ -1,32 +1,23 @@
 package com.workbrain.app.projects
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,8 +28,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -51,9 +40,12 @@ import com.workbrain.app.data.Decisions
 import com.workbrain.app.data.ProjectDecisions
 import com.workbrain.app.data.ProjectRow
 import com.workbrain.app.ui.ControlShape
+import com.workbrain.app.ui.LineBottomSheet
+import com.workbrain.app.ui.LineSheetLabel
 import com.workbrain.app.ui.MockCard
 import com.workbrain.app.ui.Note
 import com.workbrain.app.ui.PrimaryButton
+import com.workbrain.app.ui.QuoteBox
 import com.workbrain.app.ui.SecondaryButton
 import com.workbrain.app.ui.Wb
 import com.workbrain.app.ui.WbIcons
@@ -67,7 +59,6 @@ import kotlinx.coroutines.launch
  */
 
 private const val BODY_MAX = 300
-private val QuoteShape = RoundedCornerShape(10.dp)
 
 @Composable
 fun DecisionCard(project: ProjectRow, onOpenRecord: (recordId: String, title: String) -> Unit, onOpenReview: () -> Unit) {
@@ -193,24 +184,6 @@ private fun FootRow(onClick: () -> Unit, link: String, content: @Composable RowS
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun DecisionBottomSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Wb.colors.card,
-        scrimColor = Color(0x6609141E),
-    ) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 16.dp), content = content)
-    }
-}
-
-@Composable
-private fun SheetLabel(text: String) {
-    Text(text, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Wb.colors.muted, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
-}
-
 /** 줄을 누른 서랍(목업 ④): 머리 · 글(크게) · 회의에서 나온 말 · 바뀐 이력 · [회의록 보기 ›] · [고치기] */
 @Composable
 private fun DecisionSheet(
@@ -221,16 +194,16 @@ private fun DecisionSheet(
     onOpenRecord: (String) -> Unit,
     onEdit: () -> Unit,
 ) {
-    DecisionBottomSheet(onDismiss) {
+    LineBottomSheet(onDismiss) {
         Text(DecisionRules.sheetHead(line), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Wb.colors.muted)
         Text(line.body, fontSize = 17.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, color = Wb.colors.ink, modifier = Modifier.padding(top = 4.dp))
         line.quote?.trim()?.takeIf(String::isNotEmpty)?.let { q ->
-            SheetLabel("회의에서 나온 말")
-            Text("‘$q’", fontSize = 13.sp, color = Wb.colors.body, modifier = Modifier.fillMaxWidth().clip(QuoteShape).background(Wb.colors.surface).padding(horizontal = 10.dp, vertical = 8.dp))
+            LineSheetLabel("회의에서 나온 말")
+            QuoteBox(q)
         }
         val history = DecisionRules.historyRows(lines, line)
         if (history.isNotEmpty()) {
-            SheetLabel("바뀐 이력")
+            LineSheetLabel("바뀐 이력")
             history.forEach { h ->
                 Row(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(h.date, fontSize = 13.sp, color = Wb.colors.muted, modifier = Modifier.width(42.dp))
@@ -273,7 +246,7 @@ private fun DecisionEditSheet(
         // 통신 실패는 null(카드에 '고치지 못했어요…')
         scope.launch { val result = runCatching { save(body) }.getOrNull(); busy = false; onDone(result) }
     }
-    DecisionBottomSheet(onDismiss) {
+    LineBottomSheet(onDismiss) {
         Text(DecisionRules.editHead(line), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Wb.colors.muted, modifier = Modifier.padding(bottom = 8.dp))
         OutlinedTextField(
             text, { text = it.take(BODY_MAX) }, minLines = 3,
@@ -301,7 +274,7 @@ private fun DecisionEditSheet(
 /** 지난 결정 · 해결된 미결 목록(카드 맨 아래 '보기 ›') */
 @Composable
 private fun PastSheet(rows: List<DecisionLine>, onDismiss: () -> Unit) {
-    DecisionBottomSheet(onDismiss) {
+    LineBottomSheet(onDismiss) {
         Text("지난 결정 · 해결된 미결", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Wb.colors.ink, modifier = Modifier.padding(bottom = 6.dp))
         rows.forEachIndexed { i, l ->
             if (i > 0) HorizontalDivider(color = Wb.colors.border)

@@ -42,10 +42,12 @@ object UploadManager {
 
     internal fun set(id: String, p: UploadProgress) = _progress.update { it + (id to p) }
 
-    /** kind: meeting·call·memo. 예전의 저장 허용 선택(M11)은 묻지 않는다(DEC-106) — 서버 칸은 비워 둔다 */
+    /** kind: meeting·call·memo·work. 예전의 저장 허용 선택(M11)은 묻지 않는다(DEC-106) — 서버 칸은 비워 둔다 */
     fun start(context: Context, session: RecordingSession, kind: String, consentGiven: Boolean, attendees: List<String>) {
-        // 참석자는 기기 메타에 먼저 적어 둔다(작업이 다시 돌아도 같은 명단으로 올림)
-        RecordingStore.setAttendees(RecordingStore.dir(context, session.id), attendees)
+        // 참석자·종류는 기기 메타에 먼저 적어 둔다(작업이 다시 돌아도 같은 명단으로 올림, 종류는 목록 덧말 '업무 메모'에 씀)
+        val dir = RecordingStore.dir(context, session.id)
+        RecordingStore.setAttendees(dir, attendees)
+        RecordingStore.setKind(dir, kind)
         RecentAttendees.remember(context, attendees)
         set(session.id, UploadProgress("준비 중", busy = true))
         enqueue(context, session.id, kind, consentGiven, ExistingWorkPolicy.KEEP)

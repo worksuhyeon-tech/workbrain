@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -79,6 +80,10 @@ import com.workbrain.app.ui.SEOUL
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.workbrain.app.record.KnowledgeLine
+import com.workbrain.app.record.KnowledgeRules
+import com.workbrain.app.tasks.TaskFocus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
@@ -98,7 +103,7 @@ private fun JsonObject.texts(key: String): List<String> =
     (this[key] as? JsonArray).orEmpty().mapNotNull { it.jsonObject.str("text")?.takeIf(String::isNotBlank) }
 
 /**
- * S05 기록 상세: 회의 정리(결정 후보·미결정)와 할 일 후보.
+ * S05 기록 상세: 회의 정리(결정 후보·미결정)와 할 일 후보. 업무 메모(FR-35)는 '업무 지식 | 추출 항목', Claude로 넣은 업무 메모는 업무 지식만.
  * 회의록을 본 자리에서 할 일을 골라 바로 추가한다. 승인 기록은 검토함과 같다(DEC-23). AI가 직접 할 일을 만들지 않는다.
  * onBack이 null이면 펼친 화면의 오른쪽 칸에 들어간 것이라 뒤로 가기가 없다. onChanged: 추가·버리기 뒤 옆 칸 목록을 다시 읽게 알린다.
  * onTrashed: ⋮에서 이 녹음을 휴지통으로 보낸 뒤 화면을 닫고 기록 탭 목록으로 가게 한다
@@ -150,8 +155,16 @@ fun RecordDetailScreen(recordId: String, title: String, onBack: (() -> Unit)?, o
     // 결정 카드 '할 일로 만들기'(DEC-48): 만들 결정 문장, 이미 있는 할 일 제목(같은 결정을 두 번 만들지 않게)
     var creatingFrom by remember { mutableStateOf<String?>(null) }
     var openTaskTitles by remember { mutableStateOf<Set<String>>(emptySet()) }
-    // 목업 S05: 추출 항목(할 일·결정 후보) ↔ 회의록 문서(FR-30)
-    var view by remember { mutableStateOf("fields") }
+    // 목업 S05: 추출 항목(할 일·결정 후보) ↔ 회의록 문서(FR-30). 업무 메모는 업무 지식 ↔ 추출 항목(FR-35).
+    // 고르기 전(null)에는 기록 종류에 맞는 처음 칸: 업무 메모 = 업무 지식, 그 밖 = 추출 항목
+    var view by remember { mutableStateOf<String?>(null) }
+    // 업무 메모의 지식 줄(FR-35) · 줄 서랍 · 고치기 서랍 · 검색에서 와서 칠할 줄
+    var knowledge by remember { mutableStateOf<List<KnowledgeLine>>(emptyList()) }
+    var openLine by remember { mutableStateOf<KnowledgeLine?>(null) }
+    var editLine by remember { mutableStateOf<KnowledgeLine?>(null) }
+    var lineBusy by remember { mutableStateOf(false) }
+    var flashId by remember { mutableStateOf<String?>(null) }
+    val listState = rememberLazyListState()
     val context = LocalContext.current
 
     // 연결된 프로젝트와 AI 제안은 보조 정보라 못 읽어도 화면은 그린다
@@ -178,6 +191,7 @@ fun RecordDetailScreen(recordId: String, title: String, onBack: (() -> Unit)?, o
             openTaskTitles = Server.openTasks().map { it.title.trim() }.toSet()
             currentGuidelineRev = Server.guideline().rev
             info = Server.recordInfo(recordId).also { attendees = it.attendees.orEmpty() }
+            knowledge = if (info?.isWorkMemo == true) Server.knowledge(recordId) else emptyList()
         }.isSuccess
         if (!ok) message = LOAD_FAILED to Tone.Crit else if (message?.first == LOAD_FAILED) message = null
         if (ok && loadFailed) loadExtras()
@@ -197,6 +211,45 @@ fun RecordDetailScreen(recordId: String, title: String, onBack: (() -> Unit)?, o
         onPauseOrDispose { }
     }
     LaunchedEffect(recordId) { loadExtras() }
+    val isWorkMemo = info?.isWorkMemo == true
+    val fromClaude = info?.fromClaude == true
+    val shownView = view ?: if (isWorkMemo) "knowledge" else "fields"
+    // 검색에서 누른 지식 줄(목업 ⑦): 다 읽은 뒤 그 줄이 든 주제 카드까지 내리고 칠한다. 지운 줄이면 신호만 비운다
+    val focusRequest by KnowledgeFocus.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(focusRequest, firstLoad) {
+        val id = focusRequest ?: return@LaunchedEffect
+        if (firstLoad) return@LaunchedEffect
+        KnowledgeFocus.consume(id)
+        val topic = KnowledgeRules.topicIndexOf(KnowledgeRules.group(knowledge), id) ?: return@LaunchedEffect
+        view = "knowledge"
+        flashId = id
+        listState.scrollToItem(KNOWLEDGE_FIRST_TOPIC_INDEX + topic)
+    }
+    // 칠한 뒤에는 비워, 줄이 화면 밖으로 나갔다 돌아올 때 다시 깜빡이지 않게
+    LaunchedEffect(flashId) {
+        if (flashId == null) return@LaunchedEffect
+        delay(TaskFocus.TIMEOUT_MS)
+        flashId = null
+    }
+    // 지식 줄 고치기·지우기(wb_edit_knowledge): 서버가 받으면 화면 목록도 그대로 고친다(다시 읽지 않음)
+    fun saveLine(line: KnowledgeLine, body: String?) {
+        lineBusy = true
+        scope.launch {
+            val ok = runCatching { Server.editKnowledge(line.id, body) }.isSuccess
+            message = when {
+                !ok -> "${if (body == null) "지우지" else "고치지"} 못했어요. 인터넷 연결을 확인해 주세요" to Tone.Crit
+                body == null -> "줄을 지웠어요" to Tone.Good
+                else -> "고쳤어요" to Tone.Good
+            }
+            if (ok) {
+                knowledge = knowledge.mapNotNull { l ->
+                    if (l.id != line.id) l else body?.let { l.copy(body = it, editedAt = java.time.Instant.now().toString()) }
+                }
+                editLine = null
+            }
+            lineBusy = false
+        }
+    }
     val linkedProjects = linkedIds.mapNotNull { id -> allProjects.firstOrNull { it.id == id } }
     val shownSuggestions = visibleSuggestions(suggestions, allProjects, linkedIds)
     val recordClass = RecordClass.of(info?.classification)
@@ -453,10 +506,18 @@ fun RecordDetailScreen(recordId: String, title: String, onBack: (() -> Unit)?, o
             }
             // 목업 S05 머리 프로젝트 칩(+ 분류·AI 제안 칩). 누르면 '관련 프로젝트' 창(DEC-69, 사용자 선택: 탭 대신 창)
             RecordProjectChips(linkedProjects, shownSuggestions, recordClass, onOpen = { projectsOpen = true }, modifier = Modifier.padding(top = 6.dp))
-            if (meeting != null) {
-                SegmentPills(
+            when {
+                // Claude로 넣은 업무 메모는 칸 나누기 없이 업무 지식만(전사·할 일 후보가 없다)
+                fromClaude -> Unit
+                // 업무 메모는 회의록 문서 자리에 업무 지식(처음 칸), ↪ 공유·다시 만들기 없음(회의록 문서를 만들지 않음)
+                isWorkMemo -> SegmentPills(
+                    listOf("knowledge" to "업무 지식", "fields" to "추출 항목"),
+                    value = shownView,
+                    modifier = Modifier.padding(top = 8.dp),
+                ) { view = it }
+                meeting != null -> SegmentPills(
                     listOf("fields" to "추출 항목", "doc" to "회의록 문서"),
-                    value = view,
+                    value = shownView,
                     modifier = Modifier.padding(top = 8.dp),
                 ) { view = it }
             }
@@ -465,10 +526,20 @@ fun RecordDetailScreen(recordId: String, title: String, onBack: (() -> Unit)?, o
             Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Wb.colors.primary) }
         } else LazyColumn(
             modifier = Modifier.weight(1f),
+            state = listState,
             verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(16.dp),
         ) {
-            if (view == "doc") {
+            if (shownView == "knowledge") {
+                knowledgeItems(
+                    lines = knowledge,
+                    // 앱으로 올린 업무 메모는 뽑기 단계에서 회의 정리와 함께 지식을 저장한다
+                    ready = fromClaude || meeting != null,
+                    note = if (fromClaude) null else "전사는 ‘추출 항목’ 맨 아래에 그대로 있어요(6개월 보관). 지식 줄은 3년 보관.",
+                    flashId = flashId,
+                    onOpen = { openLine = it },
+                )
+            } else if (shownView == "doc") {
                 item {
                     // 문서의 지침 번호 0 = 앱 기본 지침. 번호가 있으면 가져온 지침으로 만든 것
                     val madeRev = meeting?.guidelineRev ?: 0
@@ -515,7 +586,11 @@ fun RecordDetailScreen(recordId: String, title: String, onBack: (() -> Unit)?, o
                     WbCard {
                         if (decisions.isNotEmpty()) {
                             Text("결정 후보", style = MaterialTheme.typography.titleSmall, color = Wb.colors.ink)
-                            Text("회의에서 정한 것처럼 들린 말이에요. 확정은 아니에요. 챙길 일이면 할 일로 옮겨요.", style = MaterialTheme.typography.bodySmall, color = Wb.colors.muted)
+                            // 업무 메모는 회의가 아니라 대화(목업 ⑤)
+                            Text(
+                                "${if (isWorkMemo) "대화" else "회의"}에서 정한 것처럼 들린 말이에요. 확정은 아니에요. 챙길 일이면 할 일로 옮겨요.",
+                                style = MaterialTheme.typography.bodySmall, color = Wb.colors.muted,
+                            )
                         }
                         decisions.forEach { d ->
                             DecisionRow(text = d, alreadyTask = d.trim() in openTaskTitles, onMakeTask = { creatingFrom = d })
@@ -589,7 +664,7 @@ fun RecordDetailScreen(recordId: String, title: String, onBack: (() -> Unit)?, o
         }
         // 회의록 승인은 문서를 다 읽고 누르도록 '회의록 문서'를 볼 때 맨 아래 고정 줄에 둔다. 승인할 초안이 있을 때만(DEC-61)
         val approvable = meeting?.takeIf { it.document != null && !it.approved }
-        if (!firstLoad && view == "doc" && approvable != null) {
+        if (!firstLoad && shownView == "doc" && approvable != null) {
             HorizontalDivider(color = Wb.colors.border)
             Row(Modifier.fillMaxWidth().background(Wb.colors.card).padding(horizontal = 16.dp, vertical = 10.dp)) {
                 PrimaryButton(
@@ -602,7 +677,7 @@ fun RecordDetailScreen(recordId: String, title: String, onBack: (() -> Unit)?, o
             }
         }
         // 버리기·추가는 할 일 후보에 쓰는 것이라 추출 항목을 볼 때만 둔다. 목업 S05처럼 '추가할 곳'을 버튼 바로 위에(DEC-68)
-        if (!firstLoad && pending.isNotEmpty() && view == "fields") {
+        if (!firstLoad && pending.isNotEmpty() && shownView == "fields") {
             HorizontalDivider(color = Wb.colors.border)
             Column(
                 Modifier.fillMaxWidth().background(Wb.colors.card).padding(horizontal = 16.dp, vertical = 10.dp),
@@ -624,6 +699,18 @@ fun RecordDetailScreen(recordId: String, title: String, onBack: (() -> Unit)?, o
                 }
             }
         }
+    }
+
+    openLine?.let { l ->
+        KnowledgeLineSheet(
+            l,
+            source = KnowledgeRules.sourceLine(info?.occurredAt ?: info?.ingestedAt, shownTitle),
+            onDismiss = { openLine = null },
+            onEdit = { openLine = null; editLine = l },
+        )
+    }
+    editLine?.let { l ->
+        KnowledgeEditSheet(l, busy = lineBusy, onDismiss = { editLine = null }, onSave = { body -> saveLine(l, body) })
     }
 
     if (confirmDiscard) {
@@ -741,10 +828,13 @@ private fun CandidateTable(rows: List<ProposalRow>, row: @Composable (ProposalRo
     }
 }
 
-/** 목업 S05 머리 알약: '녹음 · 42분 · 10/16 15:00'. 길이는 서버 음성 길이, 없으면 기기에 적어 둔 길이, 그것도 없으면 빼고 */
+/**
+ * 목업 S05 머리 알약: '녹음 · 42분 · 10/16 15:00'. 길이는 서버 음성 길이, 없으면 기기에 적어 둔 길이, 그것도 없으면 빼고.
+ * Claude로 넣은 업무 메모는 'Claude · M/D'(대화한 날만 있고 시각·길이가 없다, FR-35)
+ */
 @Composable
 private fun RecordMetaPill(info: RecordInfoRow, localDurationSec: Int?, modifier: Modifier = Modifier) {
-    val parts = listOfNotNull(
+    val parts = if (info.fromClaude) listOf(KnowledgeRules.claudePill(info.occurredAt)) else listOfNotNull(
         when (info.channel) {
             "recording" -> "녹음"
             "upload" -> "가져온 파일"
@@ -760,7 +850,8 @@ private fun RecordMetaPill(info: RecordInfoRow, localDurationSec: Int?, modifier
         modifier.border(1.dp, Wb.colors.border, PillShape).padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(if (info.channel == "text-import") WbIcons.Document else WbIcons.Mic, contentDescription = null, tint = Wb.colors.muted, modifier = Modifier.size(14.dp))
+        val isText = info.channel == "text-import" || info.fromClaude
+        Icon(if (isText) WbIcons.Document else WbIcons.Mic, contentDescription = null, tint = Wb.colors.muted, modifier = Modifier.size(14.dp))
         Text(parts.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = Wb.colors.body, modifier = Modifier.padding(start = 4.dp))
     }
 }

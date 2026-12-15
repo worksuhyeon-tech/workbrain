@@ -39,10 +39,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.workbrain.app.data.ClaudeMemoRow
 import com.workbrain.app.data.Server
 import com.workbrain.app.ui.AnnounceHost
 import com.workbrain.app.ui.Banner
@@ -68,7 +72,8 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 기록 탭(DEC-89, 옛 녹음 탭의 목록 부분): 이 휴대폰에서 녹음·가져온 기록 목록 · [녹음] · [파일 가져오기] · 🗑 휴지통.
+ * 기록 탭(DEC-89, 옛 녹음 탭의 목록 부분): 이 휴대폰에서 녹음·가져온 기록 목록 · [녹음] · [파일 가져오기] · 🗑 휴지통,
+ * 맨 아래 Claude에서 넣은 업무 메모 묶음(FR-35).
  * 다른 앱의 '공유 → WorkBrain'도 여기로 와서 가져오기를 이어 간다. 올리기 → 정리 끝난 카드를 눌러 회의록·할 일 보기.
  * onSearch: 머리 줄 🔍(FR-13, 휴지통 옆) — MainShell이 검색 화면을 연다
  */
@@ -90,6 +95,10 @@ fun RecordsScreen(onOpenRecord: (recordId: String, title: String) -> Unit, onSea
     val scope = rememberCoroutineScope()
     val announcer = rememberAnnouncer()
     fun refresh() { sessions = RecordingStore.list(context, rec.sessionId) }
+    // Claude에서 넣은 업무 메모(FR-35 목업 ⑥): 처음 5개, '더 보기 ›'마다 20개씩 그 자리에서 더. 하나도 없거나 못 읽으면 묶음을 숨긴다
+    var claudeMemos by remember { mutableStateOf<List<ClaudeMemoRow>>(emptyList()) }
+    var claudeHasMore by remember { mutableStateOf(false) }
+    var claudeLoading by remember { mutableStateOf(false) }
 
     // 지운 뒤 화면 아래에 잠깐 알린다. 되돌릴 수 있으면 '되돌리기'를 함께 보여 준다
     fun announce(message: String, undo: (() -> Unit)? = null) = announcer.show(message, undo)
@@ -126,6 +135,26 @@ fun RecordsScreen(onOpenRecord: (recordId: String, title: String) -> Unit, onSea
         refresh()
         val dir = RecordingStore.dir(context, s.id)
         announce("${s.title} 삭제되었어요") { RecordingStore.restore(dir); refresh() }
+    }
+
+    // 기록 탭을 열 때마다 처음 5개를 다시 읽는다(Claude에서 새로 넣었을 수 있음)
+    LaunchedEffect(Unit) {
+        runCatching { Server.claudeWorkMemos(0, KnowledgeRules.CLAUDE_FIRST + 1) }.onSuccess {
+            val (rows, more) = KnowledgeRules.page(it, KnowledgeRules.CLAUDE_FIRST)
+            claudeMemos = rows; claudeHasMore = more
+        }
+    }
+    fun loadMoreClaude() {
+        claudeLoading = true
+        scope.launch {
+            runCatching { Server.claudeWorkMemos(claudeMemos.size, KnowledgeRules.CLAUDE_MORE + 1) }
+                .onSuccess {
+                    val (rows, more) = KnowledgeRules.page(it, KnowledgeRules.CLAUDE_MORE)
+                    claudeMemos = claudeMemos + rows; claudeHasMore = more
+                }
+                .onFailure { announce("더 불러오지 못했어요. 인터넷 연결을 확인해 주세요") }
+            claudeLoading = false
+        }
     }
 
     // 처리 완료 후 7일 지난 기기 음성 정리(앱을 열 때)
@@ -209,6 +238,23 @@ fun RecordsScreen(onOpenRecord: (recordId: String, title: String) -> Unit, onSea
         }
     }
 
+    // 이 휴대폰 녹음이 아니라서 밀어 지우기·휴지통은 없다(목업 ⑥). 누르면 기록 상세(업무 지식만)
+    fun LazyListScope.claudeItems() {
+        if (claudeMemos.isEmpty()) return
+        item(key = "claude-head") {
+            Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                SectionLabel("Claude에서 넣은 업무 메모", Modifier.weight(1f))
+                if (claudeHasMore) {
+                    TextButton(onClick = ::loadMoreClaude, enabled = !claudeLoading) { Text("더 보기 ›", color = Wb.colors.link) }
+                }
+            }
+        }
+        items(claudeMemos, key = { "claude-${it.id}" }) { m ->
+            val title = m.title ?: "제목 없는 기록"
+            ClaudeMemoLine(m, title) { onOpenRecord(m.id, title) }
+        }
+    }
+
     // 펼친 화면도 한 칸 목록이다(DEC-89). 너무 넓게 퍼지지 않게 가운데 최대 폭으로 둔다
     Box(Modifier.fillMaxSize().background(Wb.colors.surface), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -218,6 +264,7 @@ fun RecordsScreen(onOpenRecord: (recordId: String, title: String) -> Unit, onSea
         ) {
             headerItems()
             sessionItems()
+            claudeItems()
         }
         // 흐름을 막지 않게 화면 아래에 잠깐 떴다 사라진다
         AnnounceHost(announcer, Modifier.align(Alignment.BottomCenter))
@@ -328,12 +375,20 @@ private fun SessionRow(
                             Icon(WbIcons.Pencil, contentDescription = "제목 고치기", tint = Wb.colors.muted, modifier = Modifier.size(16.dp))
                         }
                     }
+                    val meta = listOfNotNull(
+                        SimpleDateFormat("M월 d일 HH:mm", Locale.KOREA).format(Date(s.startedAt)),
+                        formatClock(s.durationMs),
+                        deviceAudioSize(s),
+                    ).joinToString(" · ")
+                    // 업무 메모로 올린 기록은 덧말 끝에 '업무 메모' 글자(칩 아님, FR-35 목업 ⑥ 사용자 결정)
                     Text(
-                        listOfNotNull(
-                            SimpleDateFormat("M월 d일 HH:mm", Locale.KOREA).format(Date(s.startedAt)),
-                            formatClock(s.durationMs),
-                            deviceAudioSize(s),
-                        ).joinToString(" · "),
+                        buildAnnotatedString {
+                            append(meta)
+                            if (s.kind == "work") {
+                                append(" · ")
+                                withStyle(SpanStyle(color = Wb.colors.ink, fontWeight = FontWeight.Bold)) { append("업무 메모") }
+                            }
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = Wb.colors.muted,
                     )
@@ -345,6 +400,29 @@ private fun SessionRow(
             }
             // 기기 음성을 지운 뒤에도 서버에서 정리된 기록은 계속 열 수 있다
             if (!isActive && (s.segments > 0 || s.serverHasAudio || s.serverState == "failed")) SessionActions(s, progress, onUpload, onResume)
+        }
+    }
+}
+
+/** 목업 ⑥ Claude 묶음 한 줄: 문서 아이콘(초록 유리) · 제목 · 'M월 D일 · Claude · 주제 N · 줄 N' */
+@Composable
+private fun ClaudeMemoLine(m: ClaudeMemoRow, title: String, onOpen: () -> Unit) {
+    Surface(
+        shape = ControlShape,
+        color = Wb.colors.card,
+        border = BorderStroke(1.dp, Wb.colors.border),
+        modifier = Modifier.fillMaxWidth().clip(ControlShape).clickable(onClickLabel = "업무 지식 보기", onClick = onOpen),
+    ) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            GlassIcon(WbIcons.Document, GlassTint.Green, size = 36.dp)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, color = Wb.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    KnowledgeRules.claudeMeta(m.occurredAt, KnowledgeRules.topicCount(m.lines.map { it.topicOrder }), m.lines.size),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Wb.colors.muted,
+                )
+            }
         }
     }
 }

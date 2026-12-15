@@ -41,7 +41,12 @@ import com.workbrain.app.ui.Wb
 import com.workbrain.app.data.Server
 import kotlinx.coroutines.withTimeoutOrNull
 
-private val KINDS = listOf("meeting" to "회의", "call" to "통화", "memo" to "혼자 메모")
+private val KINDS = listOf("meeting" to "회의", "call" to "통화", "memo" to "혼자 메모", "work" to "업무 메모")
+
+/** 종류 아래 안내 한 줄: 업무 메모(FR-35, 목업 ①)를 고르면 그 설명으로 바뀐다 */
+internal fun kindHint(kind: String): String =
+    if (kind == "work") "업무 메모는 회의록 대신 대화 속 업무 지식을 주제별로 바로 저장해요. 할 일은 회의처럼 ‘담당 확인’으로 검토함에 와요."
+    else "메모는 '제가 할게요'를 내 할 일로, 회의·통화는 '담당 확인'으로 정리해요."
 
 /**
  * 올리기 전 확인(목업 .sheet): 제목(Q2), 기록 종류, 처음 한 번 외부 전사·분석 동의(FR-17).
@@ -91,7 +96,7 @@ fun UploadSheet(
             Text("어떤 녹음인가요?", style = MaterialTheme.typography.titleMedium, color = Wb.colors.ink)
             SegmentPills(KINDS, kind) { kind = it }
             Text(
-                "메모는 '제가 할게요'를 내 할 일로, 회의·통화는 '담당 확인'으로 정리해요.",
+                kindHint(kind),
                 style = MaterialTheme.typography.bodySmall,
                 color = Wb.colors.muted,
             )

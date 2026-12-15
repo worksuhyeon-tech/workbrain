@@ -1,6 +1,7 @@
 package com.workbrain.app.search
 
 import com.workbrain.app.data.SearchRow
+import com.workbrain.app.ui.Tone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -94,5 +95,33 @@ class SearchQueryTest {
         assertEquals("11/11", metaDate(row(KIND_RECORD, "r", "2026-11-10T16:00:00+00:00")))
         assertEquals("11/11 만듦", metaDate(row(KIND_TASK, "t", "2026-11-10T16:00:00+00:00")))
         assertNull(metaDate(row(KIND_RESOURCE, "s", null)))
+    }
+
+    @Test
+    fun `업무 메모 - 지식 줄은 기록 상세의 그 줄로, 업무 메모 기록은 기록 상세로, 칩은 초록 '업무 메모'`() {
+        assertEquals(
+            SearchTarget.Record("R1", "합성 개발 협의", focusLineId = "K1"),
+            targetOf(row(KIND_KNOWLEDGE, "K1", null, recordId = "R1", recordTitle = "합성 개발 협의")),
+        )
+        assertEquals(SearchTarget.Record("R2", "합성 업체 안내"), targetOf(row(KIND_WORK, "R2", null, recordId = "R2", recordTitle = "합성 업체 안내")))
+        assertNull(targetOf(row(KIND_KNOWLEDGE, "K2", null)))
+        assertEquals("업무 메모", kindLabel(KIND_KNOWLEDGE))
+        assertEquals("업무 메모", kindLabel(KIND_WORK))
+        assertEquals(Tone.Good, kindTone(KIND_KNOWLEDGE))
+        // 지식 줄은 제목 자리에 줄 글이라 덧말에 기록 제목, 날짜는 대화한 날(만듦 아님)
+        assertEquals("합성 개발 협의", metaSource(row(KIND_KNOWLEDGE, "K1", null, recordTitle = "합성 개발 협의")))
+        assertEquals("회의 ‘주간 합성 회의’", metaSource(row(KIND_PROPOSAL, "c", null, recordTitle = "주간 합성 회의")))
+        assertNull(metaSource(row(KIND_WORK, "R2", null, recordTitle = "합성 업체 안내")))
+        assertEquals("12/15", metaDate(row(KIND_KNOWLEDGE, "K1", "2026-12-15T05:00:00+00:00")))
+    }
+
+    @Test
+    fun `이 기기 휴지통에 넣은 기록의 업무 메모 줄도 결과에서 뺀다`() {
+        val rows = listOf(
+            row(KIND_KNOWLEDGE, "K1", "2026-12-15T05:00:00+00:00", recordId = "R1"),
+            row(KIND_WORK, "R1", "2026-12-15T05:00:00+00:00", recordId = "R1"),
+            row(KIND_KNOWLEDGE, "K2", "2026-12-14T05:00:00+00:00", recordId = "R2"),
+        )
+        assertEquals(listOf("K2"), splitResults(rows, trashedRecordIds = setOf("R1")).shown.map { it.id })
     }
 }

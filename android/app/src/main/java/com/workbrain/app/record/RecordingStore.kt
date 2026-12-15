@@ -40,6 +40,8 @@ data class RecordingSession(
     val bookmarks: List<Long> = emptyList(),
     /** 캘린더 회의 일정으로 채운 녹음(FR-24b) — 올리기 창 종류를 '회의'로 시작한다 */
     val meetingUsed: Boolean = false,
+    /** 올릴 때 고른 종류: meeting · call · memo · work(업무 메모 — 목록 덧말에 '업무 메모', FR-35). 올리기 전·예전에 올린 녹음은 null */
+    val kind: String? = null,
 ) {
     /** 서버에 음성이 다 올라가 있어 기기 사본이 없어도 되는 상태 */
     val serverHasAudio get() = serverState == "uploaded" || serverState == "ready"
@@ -129,6 +131,8 @@ object RecordingStore {
     fun setTitle(dir: File, title: String) = update(dir) { it.put("title", title) }
 
     fun setAttendees(dir: File, names: List<String>) = update(dir) { it.put("attendees", JSONArray(names)) }
+
+    fun setKind(dir: File, kind: String) = update(dir) { it.put("kind", kind) }
 
     private fun attendees(m: JSONObject): List<String> =
         m.optJSONArray("attendees")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty()
@@ -297,6 +301,7 @@ object RecordingStore {
                 addedAt = m.optLong("addedAt", m.optLong("startedAt")),
                 bookmarks = bookmarks(m),
                 meetingUsed = meeting(m) is MeetingState.Used,
+                kind = m.optString("kind").ifEmpty { null },
             )
         }.sortedByDescending { it.addedAt }
 
