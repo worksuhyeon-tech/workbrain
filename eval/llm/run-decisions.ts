@@ -60,8 +60,8 @@ async function ask(input: string) {
 const byProject = new Map<string, Row[]>();
 for (const r of rows) byProject.set(r.project, [...(byProject.get(r.project) ?? []), r]);
 
-const count: Record<string, number> = { same: 0, new_decision: 0, new_open: 0, resolve_open: 0, replace_decision: 0, downgraded: 0, missing: 0 };
-let usd = 0, calls = 0, maxInput = 0, seq = 0;
+const count: Record<string, number> = { same: 0, minor: 0, new_decision: 0, new_open: 0, resolve_open: 0, replace_decision: 0, downgraded: 0, missing: 0 };
+let usd = 0, calls = 0, maxInput = 0, seq = 0, review = 0;
 const md: string[] = [`# FR-18 먼저 시험 ${new Date().toISOString().slice(0, 16)} · ${DECISIONS_PROMPT_VERSION} · ${MODEL}`, ""];
 const out = [];
 
@@ -78,13 +78,13 @@ for (const [project, meetings] of byProject) {
     const reply = await ask(input);
     usd += reply.usd; calls++; maxInput = Math.max(maxInput, reply.inputTokens);
     const clean = cleanDecisions(reply.parsed, active, items, past);
-    count.same += clean.same; count.downgraded += clean.downgraded; count.missing += clean.missing.length;
+    count.same += clean.same; count.minor += clean.minor; count.downgraded += clean.downgraded; count.missing += clean.missing.length;
     const textOf = (id: string | null) => list.find((x) => x.id === id)?.text ?? "";
     md.push(`### ${m.occurred_at.slice(0, 10)} ${m.title} (${m.link}·${m.state}) — 목록 ${active.length}줄과 비교`);
     for (const r of reply.parsed.items ?? []) {
       const src = items.find((x) => x.key === r.source);
       const p = clean.proposals.find((x) => x.source === r.source);
-      const final = p ? p.kind : r.kind === "same" ? "same" : "(버림)";
+      const final = p ? p.kind : r.kind === "same" || r.kind === "minor" ? r.kind : "(버림)";
       md.push(`- ${r.source} **${final}**${final !== r.kind ? `(AI ${r.kind})` : ""} · ${src?.text ?? "?"}${r.target ? ` ⟶ 가리킨 줄 ${r.target}` : ""}${p?.target ? `: ${textOf(p.target)}` : ""}${r.reason ? ` · 이유: ${r.reason}` : ""}`);
     }
     for (const k of clean.missing) md.push(`- ${k} **빠짐** · ${items.find((x) => x.key === k)?.text}`);
@@ -104,16 +104,22 @@ for (const [project, meetings] of byProject) {
   }
   const act = list.filter((x) => x.status === "active");
   md.push(`**끝 목록**: 결정 ${act.filter((x) => x.kind === "decision").length} · 미결 ${act.filter((x) => x.kind === "open").length} · 바뀜 ${list.filter((x) => x.status === "replaced").length} · 해결 ${list.filter((x) => x.status === "resolved").length}`, "");
-  for (const f of finalProposals(list).filter((f) => f.history.length)) {
-    md.push(`- 이력: ${f.history.map((h) => `${h.at.slice(5, 10)} ${h.kind === "open" ? "미결" : "결정"}: ${h.text}`).join(" ⇒ ")} ⇒ 지금: ${f.line.text}`);
+  // 검토함에 올라갈 줄(운영의 이어 돌리기와 같음 — 회의가 하나면 그 회의 제안, 여럿이면 끝 목록에서 새로 생긴 줄)
+  const finals = finalProposals(list);
+  review += finals.length;
+  md.push(`**검토함에 올라갈 줄 ${finals.length}**`, "");
+  for (const f of finals) {
+    const was = f.history.length ? ` (이력: ${f.history.map((h) => `${h.at.slice(5, 10)} ${h.text}`).join(" ⇒ ")})` : "";
+    md.push(`- ${f.kind} · ${f.line.at.slice(5, 10)} · ${f.line.text}${was}`);
   }
   md.push("");
 }
 
 const won = Math.round(usd * KRW * 10) / 10;
-md.splice(1, 0, `회의 ${calls}번 호출 · 가장 긴 입력 ${maxInput}토큰 · 약 ${won}원`, "", "| 같음 | 새 결정 | 새 미결 | 미결 해결 | 결정 바꿈 | 검증에서 낮춤 | AI가 빠뜨림 |", "|---|---|---|---|---|---|---|",
-  `| ${count.same} | ${count.new_decision} | ${count.new_open} | ${count.resolve_open} | ${count.replace_decision} | ${count.downgraded} | ${count.missing} |`, "");
+md.splice(1, 0, `회의 ${calls}번 호출 · 가장 긴 입력 ${maxInput}토큰 · 약 ${won}원 · 검토함에 올라갈 줄 ${review}`, "",
+  "| 같음 | 세부(minor) | 새 결정 | 새 미결 | 미결 해결 | 결정 바꿈 | 검증에서 낮춤 | AI가 빠뜨림 |", "|---|---|---|---|---|---|---|---|",
+  `| ${count.same} | ${count.minor} | ${count.new_decision} | ${count.new_open} | ${count.resolve_open} | ${count.replace_decision} | ${count.downgraded} | ${count.missing} |`, "");
 const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
 Deno.writeTextFileSync(new URL(`fr18/run-${stamp}.md`, PRIVATE), md.join("\n"));
 Deno.writeTextFileSync(new URL(`fr18/run-${stamp}.json`, PRIVATE), JSON.stringify({ prompt: DECISIONS_PROMPT_VERSION, model: MODEL, usd, count, out }, null, 1));
-console.log(`fr18/run-${stamp}.md · ${calls}번 · 약 ${won}원`, JSON.stringify(count));
+console.log(`fr18/run-${stamp}.md · ${calls}번 · 약 ${won}원 · 검토함 ${review}줄`, JSON.stringify(count));

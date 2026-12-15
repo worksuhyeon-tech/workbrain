@@ -53,6 +53,20 @@ Deno.test("검증: 맞는 바뀜·해결은 그대로, 같음은 제안 없음",
   assertEquals([got.same, got.downgraded, got.missing], [1, 0, []]);
 });
 
+Deno.test("검증(v3): 세부(minor)는 제안을 만들지 않고 빠진 항목으로도 세지 않는다 — 묶은 번호(target)는 무시", () => {
+  const got = cleanDecisions({
+    items: [
+      { kind: "new_decision", source: "n1", target: "", text: "한 센터만 먼저 열고, 교육도 한 번 더 한다", reason: "범위" },
+      { kind: "minor", source: "n2", target: "", text: "", reason: "알림 하나의 동작" },
+      { kind: "minor", source: "n3", target: "n1", text: "", reason: "n1에 묶음" },
+      { kind: "minor", source: "q1", target: "", text: "", reason: "먼 뒷일" },
+    ],
+  }, list, items, false);
+  assertEquals(got.proposals.map((p) => [p.kind, p.source, p.target]), [["new_decision", "n1", null]]);
+  assertEquals([got.same, got.minor, got.downgraded, got.missing], [0, 3, 0, []]);
+  assertEquals(withMissing(got, items).length, 1);
+});
+
 Deno.test("검증: 종류·가리킨 줄이 맞지 않으면 새 항목으로 낮추고, 빠진 항목·없는 번호·겹친 답을 거른다", () => {
   const got = cleanDecisions({
     items: [

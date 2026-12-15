@@ -2,7 +2,7 @@
 // 검토함 제안 줄(새 결정·새 미결·미결 해결·이전 결정 바꿈)을 만든다. 옛 회의 넣기는 같은 비교를 날짜 순서로 이어 돌린다.
 // AI에는 글(목록·회의록 항목·근거 문장)만 보낸다 — 전사 전체는 보내지 않는다.
 
-export const DECISIONS_PROMPT_VERSION = "decisions-v2";
+export const DECISIONS_PROMPT_VERSION = "decisions-v3";
 
 /**
  * 프로젝트의 지금 목록 한 줄(D = 결정, O = 미결). locked = 검토 대기 제안의 줄 — 같은 번호로 보여 겹친 제안을 막되,
@@ -28,7 +28,7 @@ export const DECISIONS_SCHEMA = {
         additionalProperties: false,
         required: ["kind", "source", "target", "text", "reason"],
         properties: {
-          kind: { type: "string", enum: ["same", "new_decision", "new_open", "resolve_open", "replace_decision"] },
+          kind: { type: "string", enum: ["same", "minor", "new_decision", "new_open", "resolve_open", "replace_decision"] },
           source: { type: "string" },
           target: { type: "string" },
           text: { type: "string" },
@@ -39,21 +39,42 @@ export const DECISIONS_SCHEMA = {
   },
 };
 
+// v3(12/15 사용자 "너무 세세해서 결정할 게 너무 많다"): 목록은 큰 줄기만 — 세부·진행 이야기·확인할 일은 minor로 거르고,
+// 같은 일의 여러 항목은 하나로 묶는다. 회의록에는 그대로 남으므로 잃는 것은 없다
 export const DECISIONS_PROMPT = `너는 한 프로젝트의 '정한 것(결정)'과 '아직 안 정한 것(미결)' 목록을 관리한다.
+이 목록은 프로젝트의 큰 줄기만 담는다. 사용자가 줄마다 반영할지 직접 고르므로, 줄은 적고 굵을수록 좋다.
 입력: 프로젝트 이름, 지금 목록(D번호 = 결정, O번호 = 미결), 이번 회의의 결정 후보(n번호)·미결(q번호)과 근거 문장.
 
-이번 회의의 n·q 항목마다 정확히 한 줄씩 낸다(빠뜨리지 않는다).
+이번 회의의 n·q 항목마다 정확히 한 줄씩 낸다(빠뜨리지 않는다). 항목마다 이 순서로 고른다.
+① 먼저 지금 목록(D·O)에 같은 일(같은 오픈·같은 범위·같은 대상 등)을 다루는 줄이 있는지 본다. 있으면 same·replace_decision·resolve_open 중 하나다. 이때는 minor로 두지 않는다.
+② 그런 줄이 없을 때만, 큰 줄기면 new_decision·new_open, 아니면 minor.
 - same: 지금 목록에 같은 뜻이 이미 있다(표현만 다르거나, 같은 결정을 다시 확인함). target = 그 D 또는 O 번호.
-- new_decision(n만): 지금 목록에 없는 새 결정.
+- minor: 큰 줄기가 아니다(아래 '목록에 넣지 않는 것'). 회의록에는 그대로 남는다. 같은 회의의 다른 항목에 묶었으면 target = 그 n·q 번호.
+- new_decision(n만): 지금 목록에 없는 새 큰 결정.
 - replace_decision(n만): 지금 결정 D 하나를 바꾸거나 뒤집는다(날짜·범위·대상·방법이 달라짐). target = 그 D 번호. 같은 결정을 더 자세히 말한 것뿐이면 same.
 - resolve_open(n만): 지금 미결 O 하나에 답한다(그 미결을 더는 정할 필요가 없어짐). target = 그 O 번호.
-- new_open(q만): 지금 목록에 없는 새 미결. 지금 결정 D가 이미 그 답이면 same(target = 그 D).
+- new_open(q만): 지금 목록에 없는 새 큰 미결. 지금 결정 D가 이미 그 답이면 same(target = 그 D).
+
+목록에 넣는 것(큰 줄기):
+- 결정: 범위(무엇을 하고 무엇을 뺌) · 대상과 순서(어디부터 적용) · 큰 일정(오픈·마감·시작) · 업무 방식과 처리 기준 · 역할 분담 · 계약·비용·심의처럼, 바뀌면 프로젝트 방향이나 다른 일이 달라지는 것.
+- 미결: 정하지 않으면 다음 단계로 못 가는 선택(무엇을 할지, 어떤 방식으로 할지, 어디까지 할지).
+
+목록에 넣지 않는 것(minor):
+- 회의 진행: 다음 회의 날짜, 자료 주고받기, 참석자 정하기.
+- 진행 상황 설명: '~를 준비 중이다', '~하고 있다'.
+- 정하지 않은 의견: '~라는 의견이 나왔다', '~하면 좋겠다'.
+- 확인·조사할 일: '~확인이 필요하다', '~알아봐야 한다', '언제 될지 아직 모른다' — 정할 것이 아니라 할 일이다.
+- 먼 뒷일: '~이후에 검토', '필요한지 검토'처럼 지금 정하지 않아도 되는 것.
+- 작은 세부: 화면 배치, 문구, 버튼·알림 하나의 동작, 설정값 하나처럼 한 기능 안의 세부.
+- 같은 일을 나눠 말한 여러 항목: 가장 큰 항목 하나만 남기고 나머지는 minor(target = 남긴 항목 번호). 남긴 항목의 text는 그 항목의 뜻을 중심으로 쓰고, 묶은 항목에서는 날짜·범위 같은 꼭 필요한 조건만 짧게 더한다.
 
 규칙:
+- 한 회의에서 새로 남기는 줄(new_decision + new_open)은 보통 3줄 이하다. 많아 보이면 프로젝트 방향에 가장 큰 것만 남긴다. 남길 것이 없으면 모두 minor·same이어도 된다.
+- 큰 줄기인지 애매하면 minor.
 - replace_decision·resolve_open은 같은 일을 가리킨다고 확실할 때만 낸다. 애매하면 new_decision.
 - 받아쓰기라 같은 사람 이름이 한두 글자 다르게 적힐 수 있다(예: 민서/민수). 이름 표기만 다르고 나머지가 같으면 same. 담당이 다른 사람으로 바뀌었다고 말한 경우에만 replace_decision.
-- '과거 회의'라고 표시되면 지금 목록보다 오래된 회의다. replace_decision을 내지 말고 빠진 것만 new_decision·new_open으로 낸다.
-- text: 그 항목을 한 문장으로(120자 이내). 원문의 뜻 그대로 쓰고 새 사실을 더하지 않는다. same이면 빈 글.
+- '과거 회의'라고 표시되면 지금 목록보다 오래된 회의다. replace_decision을 내지 말고 빠진 큰 줄기만 new_decision·new_open으로 낸다.
+- text: 그 항목을 한 문장으로(80자 이내). 원문의 뜻 그대로 쓰고 새 사실을 더하지 않는다. same·minor면 빈 글.
 - reason: 그렇게 본 까닭 한 문장(40자 이내).
 - target이 없으면 빈 글.`;
 
@@ -117,7 +138,7 @@ export function keysOf(list: ListItem[]) {
 
 /**
  * AI 답 검증(NFR-08). 이번 회의 항목마다 한 줄만 남기고, 종류·가리키는 줄이 맞지 않으면 안전한 쪽(새 결정·새 미결)으로 낮춘다.
- * same은 제안을 만들지 않는다. AI가 빠뜨린 항목은 missing으로 돌려준다(새 항목으로 넣을지는 부르는 쪽이 정함).
+ * same·minor(큰 줄기가 아님, v3)는 제안을 만들지 않는다. AI가 빠뜨린 항목은 missing으로 돌려준다(새 항목으로 넣을지는 부르는 쪽이 정함).
  */
 export function cleanDecisions(raw: { items?: RawItem[] }, list: ListItem[], items: MeetingItem[], past: boolean) {
   const { idOfKey } = keysOf(list);
@@ -126,12 +147,13 @@ export function cleanDecisions(raw: { items?: RawItem[] }, list: ListItem[], ite
   const seen = new Set<string>();
   const usedTarget = new Set<string>();
   const proposals: Proposal[] = [];
-  let same = 0, downgraded = 0;
+  let same = 0, minor = 0, downgraded = 0;
   for (const r of raw.items ?? []) {
     const src = byKey.get(r.source?.trim());
     if (!src || seen.has(src.key)) continue;
     seen.add(src.key);
     if (r.kind === "same") { same++; continue; }
+    if (r.kind === "minor") { minor++; continue; }
     const text = (r.text ?? "").replace(/\s+/g, " ").trim().slice(0, TEXT_MAX) || src.text;
     const reason = (r.reason ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
     const target = idOfKey.get((r.target ?? "").trim()) ?? null;
@@ -146,7 +168,7 @@ export function cleanDecisions(raw: { items?: RawItem[] }, list: ListItem[], ite
     proposals.push({ kind, source: src.key, target: keepsTarget ? target : null, text, reason });
   }
   const missing = items.filter((x) => !seen.has(x.key)).map((x) => x.key);
-  return { proposals, same, downgraded, missing };
+  return { proposals, same, minor, downgraded, missing };
 }
 
 /** AI가 빠뜨린 항목은 새 결정·새 미결로 넣는다(놓치는 것보다 겹치는 편이 낫다 — 사용자가 검토함에서 버릴 수 있음) */

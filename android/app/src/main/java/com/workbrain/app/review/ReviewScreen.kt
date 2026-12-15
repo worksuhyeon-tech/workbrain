@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.workbrain.app.data.InboxRow
 import com.workbrain.app.data.LinkSuggest
 import com.workbrain.app.data.LinkSuggestion
@@ -149,7 +150,10 @@ fun ReviewScreen(
             .onSuccess { processed = it }
             .onFailure { message = "처리한 후보를 불러오지 못했어요. 인터넷 연결을 확인해 주세요." to Tone.Crit }
     }
-    LaunchedEffect(refreshKey) { load() }
+    // 다른 곳이 제안을 바꿨다는 신호(ReviewBadge)에도 다시 읽는다: 앱을 연 직후 지난 회의 정리(FR-18)가
+    // 검토함을 연 뒤에 끝나면, 열린 목록이 정리 전 것으로 남지 않게(12/15 Fold8 확인 — 8개만 보이고 새로고침해야 46개)
+    val badgeVersion by ReviewBadge.version.collectAsStateWithLifecycle()
+    LaunchedEffect(refreshKey, badgeVersion) { load() }
     // 처리됨은 그 탭을 열 때만 읽는다(최근 100건)
     LaunchedEffect(tab, refreshKey) { if (tab == TAB_DONE) loadProcessed() }
     // 추가할 곳·연결 제안은 보조 정보라 못 읽어도 검토함은 그린다('정리 안 됨'으로 추가될 뿐)
