@@ -5,6 +5,7 @@ import { CandidateEditDialog } from '../components/CandidateEditDialog'
 import { CandidateRow } from '../components/CandidateRow'
 import { ChangeRow } from '../components/ChangeRow'
 import { ConfirmDialog, Dialog, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../components/Dialog'
+import { DecisionProposalRow } from '../components/DecisionProposalRow'
 import { Icons } from '../components/icons'
 import { PlaceSelect, placeKeyOf, placeOfKey } from '../components/PlaceSelect'
 import { RecipientsDialog } from '../components/RecipientsDialog'
@@ -18,6 +19,7 @@ import { loadInbox, loadProcessed, snoozeProposals, type Inbox, type InboxRow, t
 import { loadPlaces } from '../data/server'
 import { cn } from '../lib/cn'
 import { seoulToday, type LocalDate } from '../rules/dates'
+import { catchupMeta, conflictText, decisionsApprovedText, proposalKind, sortGroupRows } from '../rules/decisions'
 import type { Place } from '../rules/place'
 import { followNamesOf, mdOf, recipientsOf, snoozeActive, snoozeLabel, suggestionNote, withPlace } from '../rules/records'
 import { approveButtonText, approvedText, changesOnly, evidenceUntil, groupByRecord, lastAllowed, PER_ROW, PER_ROW_LABEL, retentionNote, snoozeText, stateDecisionText, stateDoneLabel } from '../rules/review'
@@ -33,7 +35,8 @@ const CLAUDE_CHIP = 'rounded-full border border-border-strong bg-card px-2.5 py-
  * 검토함(FR-28, DEC-63, 웹 목업 review-inbox.html 머리·탭, 앱 ReviewScreen 동작): 모든 기록에서 나온 승인 대기 후보를 기록별로 모아 한 번에 고른다.
  * 오늘(처음에 모두 체크) · 미룬 항목(미룬 날 0시에 오늘로) · 처리됨(최근 100). 승인은 기록 상세와 같은 함수로 하되 위치를 inbox로 남긴다(DEC-23).
  * 프로젝트 현재 상태 제안(FR-09)은 할 일 후보와 따로 위에 두고 하나씩 [반영]·[아니요].
- * Claude 제안(DEC-121)은 출처 제목별 'Claude' 묶음으로, 새 할 일은 직접 고르지 않으면 Claude가 제안한 곳에 추가한다
+ * Claude 제안(DEC-121)은 출처 제목별 'Claude' 묶음으로, 새 할 일은 직접 고르지 않으면 Claude가 제안한 곳에 추가한다.
+ * 프로젝트 결정·미결 제안(FR-18)은 회의 묶음 안 할 일 후보 다음에(바꿈 → 해결 → 새 결정 → 새 미결), 지난 회의 정리는 프로젝트마다 한 묶음
  */
 export function ReviewScreen() {
   const [inbox, setInbox] = useState<Inbox | null>(null)
@@ -133,7 +136,9 @@ export function ReviewScreen() {
   const approve = async (list: InboxRow[]) => {
     setBusy(true)
     let results: string[] | null = []
+    const decisions = list.filter((r) => r.target_type === 'decision')
     const news = list.filter((r) => !r.target_id)
+    const ok = (x: string) => x === 'approved' || x === 'already-approved'
     try {
       // 추가할 곳은 새 할 일 후보에만 붙인다. 변경 제안은 이미 있는 할 일을 고치는 것이라 그 자리를 바꾸지 않는다(곳 옮기기 제안은 제안 안에 있음)
       for (const r of list) results.push(await approveProposal(r, 'inbox', r.target_id ? edits[r.id] : withPlace(edits[r.id], targetOf(r))))
@@ -141,12 +146,18 @@ export function ReviewScreen() {
       console.error('approve failed', e)
       results = null
     }
+    const failedRows = results === null ? [] : list.filter((_, i) => !ok(results![i]!))
     toast.show(
       results === null
         ? `추가하지 못했어요. ${NET_FAILED}`
-        : results.every((x) => x === 'approved' || x === 'already-approved')
-          ? approvedText(news.length, list.length - news.length, [...new Set(news.map((r) => targetOf(r)?.name ?? UNSORTED))])
-          : `일부는 추가하지 못했어요(${results.filter((x) => x !== 'approved').join(', ')})`,
+        : failedRows.length === 0
+          ? decisions.length > 0
+            ? decisionsApprovedText(decisions.map((r) => proposalKind(r.after_json)), news.length, list.length - news.length - decisions.length)
+            : approvedText(news.length, list.length - news.length, [...new Set(news.map((r) => targetOf(r)?.name ?? UNSORTED))])
+          : // 결정 줄이 그사이 바뀌어 닫힌 것만 실패면 그 뜻을 말한다(Design §3.25)
+            failedRows.every((r) => r.target_type === 'decision' && results![list.indexOf(r)] === 'conflict')
+            ? conflictText(list.length - failedRows.length, failedRows.length)
+            : `일부는 추가하지 못했어요(${results.filter((x) => !ok(x)).join(', ')})`,
     )
     // 다음에 고르는 후보는 다시 연결된 프로젝트로 처음 값을 잡는다
     setPicked(null)
@@ -191,7 +202,10 @@ export function ReviewScreen() {
     if (suggestFor && inbox && suggestionsOf(suggestFor.recordId).length === 0) setSuggestFor(null)
   }, [suggestFor, inbox])
 
-  const groups = groupByRecord(tabRows, (r) => ({ id: r.recordId, title: r.recordTitle, claude: r.origin === 'claude' }))
+  const groups = groupByRecord(tabRows, (r) => ({ id: r.recordId, title: r.recordTitle, claude: r.origin === 'claude', catchup: r.origin === 'catchup' })).map((g) => ({
+    ...g,
+    rows: sortGroupRows(g.rows),
+  }))
   const states = inbox?.states ?? []
 
   const row = (r: InboxRow) => {
@@ -225,7 +239,9 @@ export function ReviewScreen() {
         <input type="checkbox" checked={isMarked(r)} onChange={(e) => setMarks([r], e.target.checked)} aria-label="고르기" className="mt-[15px] size-[18px] flex-none accent-primary" />
         {/* 줄 안쪽 밑줄은 빼고 바깥 줄 하나로 나눈다(보관 기한 안내가 줄 아래에 붙게) */}
         <div className="min-w-0 flex-1 [&>div:first-child]:border-b-0 [&>div:first-child]:pl-2">
-          {r.target_id ? (
+          {r.target_type === 'decision' ? (
+            <DecisionProposalRow p={r} catchup={r.origin === 'catchup'} />
+          ) : r.target_id ? (
             <ChangeRow p={r} placeName={placeNameOf} />
           ) : (
             <CandidateRow after={current(r)} rationale={r.rationale} status={r.status} badges={badges} suggestedPlace={r.origin === 'claude' ? placeNameOf(r.after_json) : undefined} />
@@ -308,14 +324,12 @@ export function ReviewScreen() {
           const sugg = g.id ? suggestionsOf(g.id) : []
           const at = mdOf(g.rows[0]?.recordAt ?? null)
           return (
-            <section key={g.claude ? `claude:${g.title}` : (g.id ?? 'none')} aria-label={g.title} className={cn(CARD, 'mb-4 overflow-hidden')}>
+            <section key={g.claude ? `claude:${g.title}` : g.catchup ? `catchup:${g.title}` : (g.id ?? 'none')} aria-label={g.title} className={cn(CARD, 'mb-4 overflow-hidden')}>
               <div className="flex flex-wrap items-center gap-2 border-b border-border bg-surface/60 px-4 py-2.5">
                 <TriCheckbox state={marked === 0 ? 'none' : marked === g.rows.length ? 'all' : 'some'} onToggle={() => setMarks(g.rows, marked !== g.rows.length)} label={`${g.title} 후보 모두 고르기`} />
                 {g.claude && <span className={CLAUDE_CHIP}>Claude</span>}
                 <span className="text-[15px] font-bold text-ink">{g.title}</span>
-                <span className="text-xs font-semibold text-muted">
-                  {[at, `${g.rows.length}건`].filter(Boolean).join(' · ')}
-                </span>
+                <span className="text-xs font-semibold text-muted">{g.catchup ? catchupMeta(g.rows) : [at, `${g.rows.length}건`].filter(Boolean).join(' · ')}</span>
                 {/* 후보를 고르기 전에 프로젝트부터 정하면 '추가할 곳'이 따라간다(DEC-75) */}
                 {sugg.map(({ p }) => (
                   <button
@@ -371,7 +385,9 @@ export function ReviewScreen() {
                     <div className="flex-1" />
                     {mdOf(processedAt) && <span>{mdOf(processedAt)} 처리</span>}
                   </div>
-                  {r.target_id ? (
+                  {r.target_type === 'decision' ? (
+                    <DecisionProposalRow p={r} catchup={r.origin === 'catchup'} />
+                  ) : r.target_id ? (
                     <ChangeRow p={r} placeName={placeNameOf} />
                   ) : (
                     <CandidateRow after={r.after_json} rationale={r.rationale} status={r.status} suggestedPlace={r.origin === 'claude' ? placeNameOf(r.after_json) : undefined} />
@@ -425,7 +441,7 @@ export function ReviewScreen() {
       {discardTarget && (
         <ConfirmDialog
           title={`후보 ${discardTarget.length}개 버리기`}
-          text={`체크한 할 일 후보 ${discardTarget.length}개를 버려요. 버린 후보는 검토함에서 사라져요.`}
+          text={`체크한 후보 ${discardTarget.length}개를 버려요. 버린 후보는 검토함에서 사라져요.`}
           confirmLabel="버리기"
           danger
           onDismiss={() => setDiscardTarget(null)}

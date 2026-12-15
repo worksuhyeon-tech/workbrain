@@ -232,8 +232,8 @@ fun TodayScreen(nav: TodayNav) {
         val c = async { runCatching { Server.monthCostKrw() }.getOrNull() }
         t.await().onSuccess { tasks = it }.onFailure { message = "불러오지 못했어요. 인터넷 연결을 확인해 주세요." to Tone.Crit }
         pd.await()?.let { d -> para = d; sources = d.sources; places = d.places }
-        // 기록별 검토 대기는 할 일 후보만 센다. 프로젝트 현재 상태 제안(FR-09)은 프로젝트 상세·검토함에서 본다
-        pend.await()?.let { pending = it.filterNot { r -> r.isState } }
+        // 기록별 검토 대기는 할 일 후보만 센다. 프로젝트 현재 상태(FR-09)·결정·미결(FR-18) 제안은 프로젝트 상세·검토함에서 본다
+        pend.await()?.let { pending = it.filterNot { r -> r.isState || r.isDecision } }
         budget = b.await()
         cost = c.await()
         sessions = RecordingStore.list(context, null)

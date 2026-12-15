@@ -98,26 +98,43 @@ import kotlinx.serialization.json.put
     @SerialName("snoozed_until") val snoozedUntil: String? = null,
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("target_type") val targetType: String = "task",
-    /** analysis(녹음 분석) · claude(Claude가 넣은 제안, DEC-121 — 기록·전사 없이 출처 제목만) */
+    /**
+     * analysis(녹음 분석) · claude(Claude가 넣은 제안, DEC-121 — 기록·전사 없이 출처 제목만) ·
+     * catchup(지난 회의 정리, FR-18 — 여러 회의를 모은 결정 제안, 출처 제목 = 프로젝트 이름)
+     */
     val origin: String = "analysis",
     @SerialName("source_title") val sourceTitle: String? = null,
+    /** 근거 문장(결정 제안은 만들 때 넣어 둔다, 할 일 후보는 승인 때 채워짐) */
+    @SerialName("evidence_link") val evidence: List<StateQuote> = emptyList(),
 ) {
     /** 프로젝트 현재 상태 제안(FR-09): 할 일 후보 목록·묶음 고르기에 섞지 않고 따로 보여 준다 */
     val isState: Boolean get() = targetType == "project_state"
+    /** 프로젝트 결정·미결 제안(FR-18): 묶음 안 할 일 후보 다음에, 결정 줄 모양으로 */
+    val isDecision: Boolean get() = targetType == "decision"
     val isClaude: Boolean get() = origin == "claude"
+    val isCatchup: Boolean get() = origin == "catchup"
     fun proposal() = ProposalRow(id, status, revision, after, rationale, targetId, before, snoozedUntil = snoozedUntil, targetType = targetType)
-    val recordId: String? get() = run?.transcript?.record?.id
-    /** 묶음 이름: 녹음이면 기록 제목, Claude 제안이면 Claude가 붙인 출처 제목 */
-    val recordTitle: String get() =
-        if (isClaude) sourceTitle?.trim()?.takeIf(String::isNotEmpty) ?: "Claude 대화"
-        else run?.transcript?.record?.title ?: "제목 없는 기록"
-    val recordAt: String? get() = if (isClaude) createdAt else run?.transcript?.record?.let { it.occurredAt ?: it.ingestedAt }
-    /** 검토함 묶음 열쇠: 기록별, Claude 제안은 출처 제목별 */
-    val groupKey: String get() = if (isClaude) "claude:$recordTitle" else recordId ?: "(없음)"
+    /** 나온 기록. Claude 제안·지난 회의 정리는 기록 하나에 묶이지 않아 null */
+    val recordId: String? get() = if (isClaude || isCatchup) null else run?.transcript?.record?.id
+    /** 묶음 이름: 녹음이면 기록 제목, Claude 제안이면 Claude가 붙인 출처 제목, 지난 회의 정리면 프로젝트 이름 */
+    val recordTitle: String get() = when {
+        isClaude -> sourceTitle?.trim()?.takeIf(String::isNotEmpty) ?: "Claude 대화"
+        isCatchup -> sourceTitle?.trim()?.takeIf(String::isNotEmpty) ?: "지난 회의 정리"
+        else -> run?.transcript?.record?.title ?: "제목 없는 기록"
+    }
+    val recordAt: String? get() = if (isClaude || isCatchup) createdAt else run?.transcript?.record?.let { it.occurredAt ?: it.ingestedAt }
+    /** 검토함 묶음 열쇠: 기록별, Claude 제안·지난 회의 정리는 출처 제목별 */
+    val groupKey: String get() = when {
+        isClaude -> "claude:$recordTitle"
+        isCatchup -> "catchup:$recordTitle"
+        else -> recordId ?: "(없음)"
+    }
+    /** 근거 문장 하나(있으면) */
+    val quote: String? get() = evidence.firstOrNull { !it.quote.isNullOrBlank() }?.quote
     /** 근거 전사 보관 기한(미뤄도 늘지 않음, DEC-15). 지나면 승인할 수 없다 */
     val transcriptExpiresAt: String? get() = run?.transcript?.expiresAt
-    /** 원본 음성 보관 기한과 이미 지웠는지. 음성이 없는 기록(가져온 글)이면 null */
-    val audio: InboxAudio? get() = run?.transcript?.record?.audio?.let { el ->
+    /** 원본 음성 보관 기한과 이미 지웠는지. 음성이 없는 기록(가져온 글)·지난 회의 정리(여러 회의)면 null */
+    val audio: InboxAudio? get() = if (isCatchup) null else run?.transcript?.record?.audio?.let { el ->
         // 기록당 음성은 하나라 PostgREST가 객체나 한 칸짜리 배열로 준다
         val obj = (el as? JsonObject) ?: (el as? JsonArray)?.firstOrNull() as? JsonObject ?: return@let null
         fun text(key: String) = (obj[key] as? JsonPrimitive)?.contentOrNull
@@ -140,7 +157,7 @@ import kotlinx.serialization.json.put
 data class InboxAudio(val expiresAt: String?, val purgedAt: String?)
 
 // 검토함 후보 + 나온 기록 + 근거 전사·음성 보관 기한(후보 → 분석 → 전사 → 기록 → 음성을 한 번에 따라간다)
-private const val INBOX_COLUMNS = "id,status,revision,after_json,rationale,target_id,before_json,snoozed_until,created_at,target_type,origin,source_title," +
+private const val INBOX_COLUMNS = "id,status,revision,after_json,rationale,target_id,before_json,snoozed_until,created_at,target_type,origin,source_title,evidence_link(quote)," +
     "analysis_run(transcript_version(retention_expires_at,source_record(id,title,occurred_at,ingested_at,audio_asset(retention_expires_at,purged_at))))"
 
 /** 처리됨 탭(FR-28): 이미 추가·버림·충돌로 끝난 후보와 처리한 시각(승인 기록이 없으면 후보가 만들어진 시각) */

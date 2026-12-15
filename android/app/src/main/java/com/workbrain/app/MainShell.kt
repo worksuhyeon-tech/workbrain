@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.workbrain.app.data.Decisions
 import com.workbrain.app.data.Place
 import com.workbrain.app.data.PlanKind
 import com.workbrain.app.data.Server
@@ -132,8 +133,13 @@ fun MainShell() {
     }
     // 밀린 프로젝트 연결 제안(FR-06, DEC-75): 지난 기록·실패한 기록의 제안을 몇 건씩 채운다. 보조 기능이라 화면에는 알리지 않고,
     // 앱을 닫으면 멈췄다가 다음에 열 때 이어진다(실패만 개발 기록 logcat 'WorkBrainLink')
+    // 이어서 지난 회의 결정·미결 정리(FR-18, Design §3.25 '처음 한 번'): 연결을 확정했지만 아직 견주지 않은 회의를 프로젝트마다 묶어
+    // 검토함에 넣는다. 만든 게 있으면 배지를 다시 센다. 실패는 logcat 'WorkBrainDecision'만(다음에 열 때 이어 감)
     LaunchedEffect(Unit) {
         runCatching { Server.suggestLinks() }.onFailure { android.util.Log.w("WorkBrainLink", "link sweep stopped", it) }
+        runCatching { Decisions.sweep() }
+            .onSuccess { if (it.made > 0) ReviewBadge.changed() }
+            .onFailure { android.util.Log.w("WorkBrainDecision", "decision sweep stopped", it) }
     }
     // 다른 앱에서 음성·글을 공유하면 기록 탭으로 와서 가져오기를 이어 간다(DEC-40·53·89). 지침 zip은 더보기로(FR-30)
     val shared by SharedImport.pending.collectAsStateWithLifecycle()
@@ -254,6 +260,7 @@ fun MainShell() {
                     onOpenRecord = { id, title, returnKey -> projectsStart = returnKey; open(id, title) },
                     onSearch = openSearch,
                     onOpenMore = { tab = Tab.MORE },
+                    onOpenReview = { returnKey -> projectsStart = returnKey; tab = Tab.REVIEW },
                 )
                 Tab.RECORDS -> RecordsScreen(onOpenRecord = open, onSearch = { openSearch(null) })
                 Tab.REVIEW -> ReviewScreen(

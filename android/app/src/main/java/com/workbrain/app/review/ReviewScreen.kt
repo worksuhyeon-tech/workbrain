@@ -2,6 +2,7 @@ package com.workbrain.app.review
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -50,6 +52,7 @@ import com.workbrain.app.data.LinkSuggestion
 import com.workbrain.app.data.Para
 import com.workbrain.app.data.Place
 import com.workbrain.app.data.ProcessedRow
+import com.workbrain.app.projects.DecisionRules
 import com.workbrain.app.projects.StateProposalBox
 import com.workbrain.app.data.StateProposalRow
 import com.workbrain.app.data.ProjectState
@@ -85,7 +88,8 @@ private const val TAB_DONE = "done"
  * 오늘 못 볼 후보는 미뤄 두면 고른 날 0시에 '오늘'로 다시 나온다(FR-28). 미뤄도 할 일·근거 보관 기한은 그대로다(DEC-15).
  * detailPane이 있으면(펼친 화면) 왼쪽 목록 / 오른쪽 기록 상세 두 칸. refreshKey가 바뀌면 다시 읽고, 추가·버리기 뒤에는 onChanged로 알린다.
  * onCountChanged: 아래 메뉴 배지 숫자. 오늘 검토할 것만 센다(DEC-63).
- * Claude 제안(DEC-121)은 출처 제목별 'Claude' 묶음으로, 새 할 일은 직접 고르지 않으면 Claude가 제안한 곳에 추가한다
+ * Claude 제안(DEC-121)은 출처 제목별 'Claude' 묶음으로, 새 할 일은 직접 고르지 않으면 Claude가 제안한 곳에 추가한다.
+ * 프로젝트 결정·미결 제안(FR-18)은 회의 묶음 안 할 일 후보 다음에(바꿈 → 해결 → 새 결정 → 새 미결), 지난 회의 정리는 프로젝트마다 한 묶음
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -204,12 +208,20 @@ fun ReviewScreen(
             val results = runCatching {
                 rows.map { Server.approve(it.proposal(), "inbox", if (it.targetId == null) withPlace(edits[it.id], targets[it.id]) else edits[it.id]) }
             }.getOrNull()
+            fun ok(result: String) = result == "approved" || result == "already-approved"
+            val decisions = rows.filter { it.isDecision }
             message = when {
                 results == null -> "추가하지 못했어요. 인터넷 연결을 확인해 주세요" to Tone.Crit
+                // 결정·미결이 섞이면 종류별 수(Design §3.25)
+                results.all(::ok) && decisions.isNotEmpty() ->
+                    DecisionRules.approvedText(decisions.map { DecisionRules.proposalKind(it.after) }, news.size, rows.size - news.size - decisions.size) to Tone.Good
                 // 오늘 탭은 오늘 마감·지연만 보여서(DEC-67) 들어간 곳을 알려 준다
-                results.all { it == "approved" || it == "already-approved" } ->
+                results.all(::ok) ->
                     approvedText(news.size, rows.size - news.size, targets.values.map { it?.name ?: UNSORTED }.distinct()) to Tone.Good
-                else -> "일부는 추가하지 못했어요(${results.filterNot { it == "approved" }.joinToString()})" to Tone.Warn
+                // 결정 줄이 그사이 바뀌어 닫힌 것만 실패면 그 뜻을 말한다
+                rows.indices.filterNot { ok(results[it]) }.all { rows[it].isDecision && results[it] == "conflict" } ->
+                    DecisionRules.conflictText(results.count(::ok), results.count { !ok(it) }) to Tone.Warn
+                else -> "일부는 추가하지 못했어요(${results.filterNot(::ok).joinToString()})" to Tone.Warn
             }
             // 다음에 고르는 후보는 다시 연결된 프로젝트로 처음 값을 잡는다
             placeTouched = false
@@ -272,11 +284,16 @@ fun ReviewScreen(
         groups.entries.forEachIndexed { index, (key, group) ->
             val head = group.first()
             val title = head.recordTitle
-            // 묶음 머리(DEC-124 ③, 웹과 같음): 진한 제목 + 회색 '날짜 · N건'. 날짜는 녹음이면 기록 날짜, Claude 제안이면 넣은 날
-            val meta = listOfNotNull(monthDayLabel(head.recordAt), "${group.size}건").joinToString(" · ")
+            // 묶음 머리(DEC-124 ③, 웹과 같음): 진한 제목 + 회색 '날짜 · N건'. 날짜는 녹음이면 기록 날짜, Claude 제안이면 넣은 날.
+            // 지난 회의 정리(FR-18)는 '지난 회의 N개 정리 · M건'
+            val meta = if (head.isCatchup) DecisionRules.catchupMeta(group.map { it.after })
+                else listOfNotNull(monthDayLabel(head.recordAt), "${group.size}건").joinToString(" · ")
+            // 결정 줄에는 줄마다 회의록 링크가 없어(목업 ②) 결정 줄이 있는 기록 묶음은 머리 끝에 '회의록 보기 →'
+            val headRecordId = head.recordId
+            val openMeeting: (() -> Unit)? = if (headRecordId != null && group.any { it.isDecision }) ({ onOpenRecord(headRecordId, title) }) else null
             if (groups.size == 1) item(key = "h-$tab-$key") {
                 Row(Modifier.padding(start = 4.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    GroupTitle(title, meta, head.isClaude)
+                    GroupTitle(title, meta, head.isClaude, openMeeting)
                 }
             }
             if (groups.size > 1) item(key = "h-$tab-$key") {
@@ -285,6 +302,7 @@ fun ReviewScreen(
                     label = title,
                     meta = meta,
                     claude = head.isClaude,
+                    onOpenMeeting = openMeeting,
                     state = when (count) { group.size -> ToggleableState.On; 0 -> ToggleableState.Off; else -> ToggleableState.Indeterminate },
                     enabled = !busy,
                     // 전부 체크돼 있으면 모두 풀고, 아니면(일부·없음) 모두 체크한다
@@ -307,6 +325,16 @@ fun ReviewScreen(
                 }
             }
             items(group, key = { it.id }) { row ->
+                if (row.isDecision) {
+                    DecisionProposalCard(
+                        row,
+                        checked = marks[row.id] == true,
+                        onChecked = { marks[row.id] = it },
+                        badges = if (snoozedTab) listOfNotNull(Snooze.label(row.snoozedUntil)?.let { "미룸 $it" to Tone.Info }) else emptyList(),
+                        footnote = if (snoozedTab) retentionNote(row) else null,
+                    )
+                    return@items
+                }
                 CandidateCard(
                     after = JsonObject(row.after + edits[row.id].orEmpty()),
                     rationale = row.rationale,
@@ -338,7 +366,8 @@ fun ReviewScreen(
             val tabRows = when (tab) { TAB_TODAY -> todayRows; TAB_SNOOZED -> snoozedRows; else -> emptyList() }
             val marks = if (tab == TAB_SNOOZED) snoozeChecked else checked
             val tabSelected = if (tab == TAB_SNOOZED) snoozedSelected else todaySelected
-            val groups = tabRows.groupBy { it.groupKey }
+            // 묶음 안: 할 일 후보 → 결정 바꿈 → 미결 해결 → 새 결정 → 새 미결(FR-18)
+            val groups = tabRows.groupBy { it.groupKey }.mapValues { (_, g) -> DecisionRules.sortGroupRows(g, { it.targetType }, { it.after }) }
             // 목업처럼 [오늘 | 미룬 항목 | 처리됨] ☐ 전체 선택을 한 줄에(사용자 요청 11/05: 꽉 찬 탭은 여백이 커 보였음).
             // 전체 선택은 같은 녹음을 여러 번 올려 후보가 쌓였을 때 한 번에 고르고 버리는 용도(10/26). 고른 개수는 아래 버튼에 보인다.
             // 전체 선택은 줄 오른쪽 끝(11/06 사용자 요청). 좁아서 다음 줄로 내려가도 오른쪽에 붙는다
@@ -422,6 +451,16 @@ fun ReviewScreen(
                                     p.row.asStateProposal(), currentVersion = null, busy = true,
                                     title = "${allProjects.firstOrNull { it.id == p.row.targetId }?.name ?: "프로젝트"} · ${doneLabel(p.row.status)}",
                                     onApprove = null, onReject = null,
+                                )
+                                return@items
+                            }
+                            if (p.row.isDecision) {
+                                DecisionProposalCard(
+                                    p.row, checked = false, onChecked = null,
+                                    badges = listOfNotNull(
+                                        allProjects.firstOrNull { it.id == p.row.targetId }?.name?.let { it to Tone.Mute },
+                                        Snooze.date(p.processedAt)?.let { "${it.monthValue}/${it.dayOfMonth} 처리" to Tone.Mute },
+                                    ),
                                 )
                                 return@items
                             }
@@ -569,6 +608,8 @@ private fun GroupHeader(
     meta: String? = null,
     /** Claude 제안 묶음이면 이름 앞에 'Claude' 칩(DEC-121) */
     claude: Boolean = false,
+    /** 결정 줄이 있는 기록 묶음이면 머리 끝 '회의록 보기 →'(FR-18 목업 ②) */
+    onOpenMeeting: (() -> Unit)? = null,
 ) {
     Row(
         (if (fill) modifier.fillMaxWidth() else modifier)
@@ -583,14 +624,14 @@ private fun GroupHeader(
             colors = CheckboxDefaults.colors(checkedColor = Wb.colors.primary, uncheckedColor = Wb.colors.borderStrong),
             modifier = Modifier.padding(start = 4.dp).size(rowHeight),
         )
-        if (meta != null) GroupTitle(label, meta, claude)
+        if (meta != null) GroupTitle(label, meta, claude, onOpenMeeting)
         else Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp, color = Wb.colors.muted)
     }
 }
 
-/** 묶음 이름(DEC-124 ③, 목업·웹과 같음): [Claude] + 진한 제목(한 줄, 길면 …) + 회색 '날짜 · N건' */
+/** 묶음 이름(DEC-124 ③, 목업·웹과 같음): [Claude] + 진한 제목(한 줄, 길면 …) + 회색 '날짜 · N건' (+ 오른쪽 끝 '회의록 보기 →') */
 @Composable
-private fun RowScope.GroupTitle(title: String, meta: String, claude: Boolean) {
+private fun RowScope.GroupTitle(title: String, meta: String, claude: Boolean, onOpenMeeting: (() -> Unit)? = null) {
     if (claude) ClaudeChip(Modifier.padding(end = 6.dp))
     Text(
         title,
@@ -602,6 +643,13 @@ private fun RowScope.GroupTitle(title: String, meta: String, claude: Boolean) {
         modifier = Modifier.weight(1f, fill = false),
     )
     Text("  $meta", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Wb.colors.muted, maxLines = 1)
+    if (onOpenMeeting != null) {
+        Spacer(Modifier.weight(1f))
+        Text(
+            "회의록 보기 →", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Wb.colors.link, maxLines = 1,
+            modifier = Modifier.clickable(onClick = onOpenMeeting).padding(horizontal = 4.dp, vertical = 6.dp),
+        )
+    }
 }
 
 /** 출처 'Claude' 칩 — 글자만, 로고 없음(목업 workbrain-review-claude-android.html) */

@@ -1,9 +1,12 @@
 import type { ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { cn } from '../lib/cn'
 
 /**
  * 가운데 작은 창(목업 .modal): 어두운 바탕을 누르거나 Esc면 닫힌다. Esc는 이 창만 닫고 뒤 화면(선택 모드 등)까지 번지지 않게 한다.
- * body는 부르는 쪽이 여백까지 정하고(목록 창은 줄이 끝까지 닿게), actions는 아래 단추 줄
+ * body는 부르는 쪽이 여백까지 정하고(목록 창은 줄이 끝까지 닿게), actions는 아래 단추 줄.
+ * body 바로 아래에 그린다: 화면 진입 움직임(animate-page-in)이 끝난 뒤에도 transform이 남아, 그 안에서 그리면
+ * fixed가 화면이 아니라 그 칸 기준이 되어 창이 칸 아래에 잘려 보인다(12/14 FR-18 결정 서랍 캡처)
  */
 export function Dialog({
   title,
@@ -18,7 +21,7 @@ export function Dialog({
   actions?: ReactNode
   bodyClassName?: string
 }) {
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 grid place-items-center bg-[rgba(9,20,30,.4)] p-4" onMouseDown={(e) => e.target === e.currentTarget && onDismiss()}>
       <div
         role="dialog"
@@ -37,7 +40,8 @@ export function Dialog({
         <div className={cn('overflow-y-auto py-1', bodyClassName)}>{children}</div>
         {actions && <div className="mt-3 flex items-center justify-end gap-2 border-t border-border px-4 pt-3">{actions}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 

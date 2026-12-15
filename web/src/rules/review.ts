@@ -50,19 +50,22 @@ export interface RecordGroup<T> {
   title: string
   /** Claude 제안 묶음(DEC-121): 기록이 없어 출처 제목으로 묶고, 머리에 'Claude' 칩 */
   claude: boolean
+  /** 지난 회의 정리 묶음(FR-18): 프로젝트 이름으로 묶고, 머리에 '지난 회의 N개 정리' */
+  catchup: boolean
   rows: T[]
 }
 
-/** 기록별 묶음(기록 순서는 처음 나온 후보 순 — 오래된 것부터). Claude 제안은 출처 제목이 같은 것끼리 한 묶음 */
-export function groupByRecord<T>(rows: T[], recordOf: (r: T) => { id: string | null; title: string; claude?: boolean }): RecordGroup<T>[] {
+/** 기록별 묶음(기록 순서는 처음 나온 후보 순 — 오래된 것부터). Claude 제안·지난 회의 정리는 출처 제목이 같은 것끼리 한 묶음 */
+export function groupByRecord<T>(rows: T[], recordOf: (r: T) => { id: string | null; title: string; claude?: boolean; catchup?: boolean }): RecordGroup<T>[] {
   const groups = new Map<string, RecordGroup<T>>()
   for (const r of rows) {
     const rec = recordOf(r)
     const claude = rec.claude === true
-    const key = claude ? `claude:${rec.title}` : (rec.id ?? '(없음)')
+    const catchup = rec.catchup === true
+    const key = claude ? `claude:${rec.title}` : catchup ? `catchup:${rec.title}` : (rec.id ?? '(없음)')
     const g = groups.get(key)
     if (g) g.rows.push(r)
-    else groups.set(key, { id: claude ? null : rec.id, title: rec.title, claude, rows: [r] })
+    else groups.set(key, { id: claude || catchup ? null : rec.id, title: rec.title, claude, catchup, rows: [r] })
   }
   return [...groups.values()]
 }

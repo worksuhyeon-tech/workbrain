@@ -107,6 +107,8 @@ sealed interface ParaEvent {
     data class AddSubtask(val parent: TaskRow, val text: String) : ParaEvent
     /** '다음 7일 일정' 카드의 [다시 연결](구글 캘린더 연결이 끊김, FR-24a): 더보기로 */
     data object OpenMore : ParaEvent
+    /** 결정·미결 카드의 '검토함 ›'(FR-18): 검토함 탭으로, 돌아오면 보던 프로젝트 */
+    data object OpenReview : ParaEvent
 }
 
 /** 아카이브 전에 묻기: 안 끝난 할 일이 '오늘'·'모든 할 일'에서 빠진다는 것을 알린다(DEC-65) */
@@ -120,7 +122,8 @@ private data class ArchiveAsk(val key: String, val name: String, val openTasks: 
  * 결과는 화면 아래 알림으로 알리고, 되돌릴 수 있으면 '되돌리기'(DEC-24). 길게 눌러 끌어서 옮기기(DEC-72)는 같은 동작의 버튼과 함께 둔다.
  * startKey: 다른 탭에서 열 항목('all'·'p:ID'·'a:ID', 오늘 화면 링크). 쓰고 나면 onStartUsed로 비운다.
  * onOpenRecord(기록 ID, 제목, 돌아올 항목): 기록 상세를 연다. 상세를 닫으면 돌아올 항목이 startKey로 다시 온다.
- * onSearch(곳): 오른쪽 위 🔍(FR-13). 프로젝트·반복실행 상세를 보고 있으면 그곳을 넘겨 미리 거른다
+ * onSearch(곳): 오른쪽 위 🔍(FR-13). 프로젝트·반복실행 상세를 보고 있으면 그곳을 넘겨 미리 거른다.
+ * onOpenReview(돌아올 항목): 결정·미결 카드의 '검토함 ›'(FR-18)
  */
 @Composable
 fun ProjectsScreen(
@@ -129,6 +132,7 @@ fun ProjectsScreen(
     onOpenRecord: (recordId: String, title: String, returnKey: String?) -> Unit = { _, _, _ -> },
     onSearch: (Place?) -> Unit,
     onOpenMore: () -> Unit = {},
+    onOpenReview: (returnKey: String?) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -386,6 +390,7 @@ fun ProjectsScreen(
             is ParaEvent.EditLinks -> linkFor = e.resourceId
             is ParaEvent.QuickAdded -> scope.launch { load(); announcer.show(e.message) }
             ParaEvent.OpenMore -> onOpenMore()
+            ParaEvent.OpenReview -> onOpenReview(selected)
             is ParaEvent.AddSubtask -> {
                 val edit = parseSubtask(e.text, LocalDate.now(SEOUL)) ?: return
                 // 끝낸 상위에 넣으면 서버가 상위를 다시 연다(DEC-101 ③)

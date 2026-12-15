@@ -30,6 +30,7 @@ import type { Place } from '../rules/place'
 import { without } from '../rules/subtasks'
 import { heldFirst, isEarlierDone, isHeld, quickAddedText, taskComparator } from '../rules/tasks'
 import { SubHead } from './TodayScreen'
+import { DecisionCard } from '../components/DecisionCard'
 import { StateCard } from '../components/StateCard'
 import { CARD } from '../components/ui'
 
@@ -262,7 +263,11 @@ function PlaceDetail({ d, place, places, line, reload, showToast, selection, foc
 
       {isProject && (
         <div className="mb-4 grid items-start gap-4 min-[1101px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-          <StateCard key={place.id} projectId={place.id} archived={archived} linked={recordsOf(d, place.id)} onToast={showToast} />
+          {/* 결정·미결 카드는 현재 상태 카드 바로 아래(FR-18, Design §3.25) */}
+          <div className="flex min-w-0 flex-col gap-4">
+            <StateCard key={place.id} projectId={place.id} archived={archived} linked={recordsOf(d, place.id)} onToast={showToast} />
+            <DecisionCard key={`d:${place.id}`} projectId={place.id} archived={archived} onToast={showToast} />
+          </div>
           <section aria-label="관련 기록" className={cn(CARD, 'p-5')}>
             <div className="mb-2 text-sm font-bold text-muted">관련 기록</div>
             {recordsOf(d, place.id).length === 0 && <p className="text-[13px] text-muted">연결된 기록이 없어요. 기록 화면 머리의 ‘+ 프로젝트 연결’로 이어요.</p>}

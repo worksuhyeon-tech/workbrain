@@ -25,8 +25,11 @@ export interface InboxAudio {
 /** 검토함 한 줄: 제안 + 나온 기록 + 근거 전사·음성 보관 기한 */
 export interface InboxRow extends ProposalRow {
   created_at: string | null
-  /** 'claude' = Claude가 넣은 제안(DEC-121): 기록이 없고 recordTitle은 Claude가 붙인 출처 제목 */
-  origin: 'analysis' | 'claude'
+  /**
+   * 'claude' = Claude가 넣은 제안(DEC-121): 기록이 없고 recordTitle은 Claude가 붙인 출처 제목.
+   * 'catchup' = 지난 회의 정리 묶음(FR-18): 여러 회의를 모은 결정 제안, recordTitle은 프로젝트 이름
+   */
+  origin: 'analysis' | 'claude' | 'catchup'
   recordId: string | null
   recordTitle: string
   recordAt: string | null
@@ -34,6 +37,8 @@ export interface InboxRow extends ProposalRow {
   transcriptExpiresAt: string | null
   /** 원본 음성 보관 기한과 지웠는지. 음성이 없는 기록(가져온 글)이면 null */
   audio: InboxAudio | null
+  /** 근거 문장(결정 제안은 만들 때 넣어 둔다, 할 일 후보는 승인 때 채워짐) */
+  quote: string | null
 }
 
 /** 프로젝트 현재 상태 제안(FR-09): 요약·상태 전후와 근거 한 문장 */
@@ -54,11 +59,12 @@ const STATE_COLUMNS = 'id,status,revision,target_id,base_version,before_json,aft
 
 // 후보 → 분석 → 전사 → 기록 → 음성을 한 번에 따라간다(앱 INBOX_COLUMNS)
 const INBOX_COLUMNS =
-  'id,status,revision,after_json,rationale,target_id,before_json,snoozed_until,created_at,target_type,origin,source_title,' +
+  'id,status,revision,after_json,rationale,target_id,before_json,snoozed_until,created_at,target_type,origin,source_title,evidence_link(quote),' +
   'analysis_run(transcript_version(retention_expires_at,source_record(id,title,occurred_at,ingested_at,audio_asset(retention_expires_at,purged_at))))'
 
-interface InboxRaw extends Omit<InboxRow, 'recordId' | 'recordTitle' | 'recordAt' | 'transcriptExpiresAt' | 'audio'> {
+interface InboxRaw extends Omit<InboxRow, 'recordId' | 'recordTitle' | 'recordAt' | 'transcriptExpiresAt' | 'audio' | 'quote'> {
   source_title: string | null
+  evidence_link?: { quote: string | null }[] | null
   analysis_run: {
     transcript_version: {
       retention_expires_at: string | null
@@ -70,13 +76,19 @@ interface InboxRaw extends Omit<InboxRow, 'recordId' | 'recordTitle' | 'recordAt
 function toInbox(r: InboxRaw): InboxRow {
   const tv = r.analysis_run?.transcript_version
   const rec = tv?.source_record
-  const { analysis_run: _run, source_title: sourceTitle, ...rest } = r
+  const { analysis_run: _run, source_title: sourceTitle, evidence_link: evidence, ...rest } = r
+  const quote = (evidence ?? []).find((e) => e.quote?.trim())?.quote ?? null
   // Claude 제안은 기록·전사가 없다: 출처 제목·만든 날로 묶고, 근거 보관 기한이 없어 미루기는 1년까지(DEC-121)
   if (r.origin === 'claude') {
-    return { ...rest, recordId: null, recordTitle: sourceTitle?.trim() || 'Claude 대화', recordAt: r.created_at, transcriptExpiresAt: null, audio: null }
+    return { ...rest, quote, recordId: null, recordTitle: sourceTitle?.trim() || 'Claude 대화', recordAt: r.created_at, transcriptExpiresAt: null, audio: null }
+  }
+  // 지난 회의 정리(FR-18): 여러 회의 묶음이라 프로젝트 이름으로 묶는다. 근거 전사 보관 기한은 그 줄이 나온 회의 것
+  if (r.origin === 'catchup') {
+    return { ...rest, quote, recordId: null, recordTitle: sourceTitle?.trim() || '지난 회의 정리', recordAt: r.created_at, transcriptExpiresAt: tv?.retention_expires_at ?? null, audio: null }
   }
   return {
     ...rest,
+    quote,
     recordId: rec?.id ?? null,
     recordTitle: rec?.title?.trim() || '제목 없는 기록',
     recordAt: rec ? (rec.occurred_at ?? rec.ingested_at) : null,

@@ -51,6 +51,17 @@ export const Icons = {
   link: () => <Stroke size={14}><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1" /><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1" /></Stroke>,
   target: () => <Stroke size={15}><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="4" /><circle cx="12" cy="12" r="1" /></Stroke>,
   trash: () => <Stroke size={16}><path d="M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3" /></Stroke>,
+  /** 프로젝트 결정 줄 표시(FR-18, 목업 workbrain-decisions-android.html): 정한 것 = 체크, 아직 안 정한 것 = 빈 동그라미 */
+  decision: () => (
+    <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M5 12.5l4.5 4.5L19 7" />
+    </svg>
+  ),
+  open: () => (
+    <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} aria-hidden="true">
+      <circle cx="12" cy="12" r="8" />
+    </svg>
+  ),
   /** 우선순위 낮음: 아래 화살표(Outlook '중요도 낮음'과 같은 모양) */
   low: () => <Stroke size={14}><path d="M12 5v14M6 13l6 6 6-6" /></Stroke>,
   // 할 일 목록 ⋮ 메뉴(앱 TaskListMenu): 더보기 · 정렬 깃발(우선순위순)·달력(기한순)

@@ -575,7 +575,14 @@ private fun ProjectPane(d: ParaData, drag: ParaDragState, p: ProjectRow, layout:
                     if (open > 0) " 안 끝난 할 일 ${open}개도 복원하면 ‘오늘’·‘모든 할 일’에 다시 보여요." else "",
             )
         }
-        item(key = "state") { StateCard(p, d.recordsOf(p.id)) }
+        // 결정·미결은 현재 상태 바로 아래(FR-18, Design §3.25). 줄도 대기 제안도 없으면 카드가 숨는데,
+        // 따로 목록 칸으로 두면 빈 칸에도 칸 사이 간격이 생겨 한 칸 안에 함께 둔다
+        item(key = "state") {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                StateCard(p, d.recordsOf(p.id))
+                DecisionCard(p, onOpenRecord = { id, title -> onEvent(ParaEvent.OpenRecord(id, title)) }, onOpenReview = { onEvent(ParaEvent.OpenReview) })
+            }
+        }
         item(key = "records") { RecordsCard(d.recordsOf(p.id), onEvent) }
         item(key = "tasks") { TasksCard("할 일", d, drag, Place(PlaceType.PROJECT, p.id, p.name), tasks, p.archived, layout, onEvent) }
     }

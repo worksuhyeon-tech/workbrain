@@ -189,14 +189,14 @@ export async function setTaskDone(t: TaskRow, done: boolean): Promise<boolean> {
 
 /**
  * 오늘 화면 '검토 대기' 수(앱 오늘 화면과 같은 거르기): 승인 전 할 일 후보·연결 제안만.
- * 프로젝트 현재 상태 제안(FR-09)은 프로젝트 상세·검토함에서 보고, 미뤄 둔 동안인 것은 뺀다
+ * 프로젝트 현재 상태(FR-09)·결정·미결(FR-18, Design §3.25 '다른 화면과의 경계') 제안은 프로젝트 상세·검토함에서 보고, 미뤄 둔 동안인 것은 뺀다
  */
 export async function pendingProposalCount(): Promise<number> {
   const r = await supabase
     .from('change_proposal')
     .select('id', { count: 'exact', head: true })
     .eq('status', 'pending')
-    .or('target_type.is.null,target_type.neq.project_state')
+    .or('target_type.is.null,target_type.not.in.(project_state,decision)')
     .or(`snoozed_until.is.null,snoozed_until.lte.${new Date().toISOString()}`)
   if (r.error) throw new Error(r.error.message)
   return r.count ?? 0

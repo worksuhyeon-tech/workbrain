@@ -52,6 +52,8 @@ object WbIcons {
     val Play = line("play", "M8 5.5v13l10-6.5z", fill = true)
     val Pencil = line("pencil", "M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z", "M13.5 6.5l4 4")
     val Check = line("check", "M5 12.5l4.5 4.5L19 7.5")
+    /** 아직 안 정한 것(미결) 표시: 빈 동그라미(FR-18 결정 카드, 목업 workbrain-decisions-android.html) */
+    val Open = line("open", "M20 12a8 8 0 1 1-16 0a8 8 0 1 1 16 0")
     val Trash = line("trash", "M4 7h16", "M9 7V4h6v3", "M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12", "M10 11v6", "M14 11v6")
     // 🔍 검색(FR-13, 목업 S08 돋보기)
     val Search = line("search", "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z", "M20 20l-4.3-4.3")
