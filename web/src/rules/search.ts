@@ -50,17 +50,36 @@ export function cleanQuery(raw: string): string {
 
 export const canSearch = (raw: string) => cleanQuery(raw).length >= SEARCH_MIN
 
-/** 글에서 검색어가 나온 곳 [시작, 끝)(대소문자 무시, 겹치지 않게 앞에서부터). 강조 표시에 쓴다 */
+/** 서버(0052 wb_search_squash)와 같은 공백 글자: 띄어쓰기·탭·줄바꿈·줄 안 바뀌는 공백·전각 공백 */
+const SEARCH_SPACES = ' \t\r\n\u00a0\u3000'
+const isSearchSpace = (c: string) => SEARCH_SPACES.includes(c)
+
+/**
+ * 글에서 검색어가 나온 곳 [시작, 끝)(대소문자 무시, 겹치지 않게 앞에서부터). 강조 표시에 쓴다.
+ * 띄어쓰기는 보지 않는다(서버 0052와 같게, 12/17 사용자): '사고유형'으로 찾아도 '사고 유형'을 칠한다.
+ * 공백을 뺀 글에서 찾고, 맞은 첫 글자부터 끝 글자까지(사이 공백 포함)를 원래 글 자리로 돌려준다
+ */
 export function matchRanges(text: string, raw: string): [number, number][] {
-  const needle = cleanQuery(raw).toLowerCase()
+  const needle = [...cleanQuery(raw).toLowerCase()].filter((c) => !isSearchSpace(c)).join('')
   if (needle.length < SEARCH_MIN || text === '') return []
-  const hay = text.toLowerCase()
+  const at: number[] = [] // 공백을 뺀 글의 n번째 글자(UTF-16 단위)가 원래 글의 몇 번째인지
+  let hay = ''
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charAt(i)
+    if (isSearchSpace(c)) continue
+    const low = c.toLowerCase()
+    hay += low.length === 1 ? low : c // 소문자가 두 글자가 되는 드문 글자는 그대로(자리가 어긋나지 않게)
+    at.push(i)
+  }
   const out: [number, number][] = []
   let from = 0
   for (;;) {
     const i = hay.indexOf(needle, from)
     if (i < 0) break
-    out.push([i, i + needle.length])
+    const start = at[i]
+    const end = at[i + needle.length - 1]
+    if (start === undefined || end === undefined) break
+    out.push([start, end + 1])
     from = i + needle.length
   }
   return out

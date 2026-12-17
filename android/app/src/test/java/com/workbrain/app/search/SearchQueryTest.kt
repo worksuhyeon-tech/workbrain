@@ -36,6 +36,15 @@ class SearchQueryTest {
     }
 
     @Test
+    fun `강조 구간은 띄어쓰기를 보지 않음`() {
+        assertEquals(listOf(4..8), matchRanges("정답지 사고 유형 7개", "사고유형"))
+        assertEquals(listOf(0..3), matchRanges("사고유형 정답지", "사고 유형"))
+        assertEquals(listOf(2..6), matchRanges("새 사고\n유형", "사고유형"))
+        assertTrue(matchRanges("사고 처리", "사고 유형").isEmpty())
+        assertTrue(matchRanges("가 나", "가 ").isEmpty())
+    }
+
+    @Test
     fun `기간 칩은 지금부터 30일·7일 전, 전체는 거르지 않음`() {
         val now = Instant.parse("2026-11-12T00:00:00Z")
         assertNull(SearchPeriod.ALL.since(now))

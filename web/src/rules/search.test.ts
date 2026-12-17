@@ -62,6 +62,14 @@ describe('검색(SearchQueryTest)', () => {
     expect(matchRanges('', '청약')).toEqual([])
   })
 
+  it('강조 구간은 띄어쓰기를 보지 않음', () => {
+    expect(matchRanges('정답지 사고 유형 7개', '사고유형')).toEqual([[4, 9]])
+    expect(matchRanges('사고유형 정답지', '사고 유형')).toEqual([[0, 4]])
+    expect(matchRanges('새 사고\n유형', '사고유형')).toEqual([[2, 7]])
+    expect(matchRanges('사고 처리', '사고 유형')).toEqual([])
+    expect(matchRanges('가 나', '가 ')).toEqual([])
+  })
+
   it('기간 칩은 지금부터 30일·7일 전, 전체는 거르지 않음', () => {
     const now = new Date('2026-11-12T00:00:00Z')
     expect(periodSince('all', now)).toBeNull()

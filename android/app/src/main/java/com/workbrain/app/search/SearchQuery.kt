@@ -23,16 +23,27 @@ fun cleanQuery(raw: String): String {
 
 fun canSearch(raw: String): Boolean = cleanQuery(raw).length >= SEARCH_MIN
 
-/** 글에서 검색어가 나온 곳(대소문자 무시, 겹치지 않게 앞에서부터). 강조 표시에 쓴다 */
+/** 서버(0052 wb_search_squash)와 같은 공백 글자: 띄어쓰기·탭·줄바꿈·줄 안 바뀌는 공백·전각 공백 */
+private const val SEARCH_SPACES = " \t\r\n\u00a0\u3000"
+
+/**
+ * 글에서 검색어가 나온 곳(대소문자 무시, 겹치지 않게 앞에서부터). 강조 표시에 쓴다.
+ * 띄어쓰기는 보지 않는다(서버 0052와 같게, 12/17 사용자): '사고유형'으로 찾아도 '사고 유형'을 칠한다.
+ * 공백을 뺀 글에서 찾고, 맞은 첫 글자부터 끝 글자까지(사이 공백 포함)를 원래 글 자리로 돌려준다
+ */
 fun matchRanges(text: String, raw: String): List<IntRange> {
-    val needle = cleanQuery(raw)
+    val needle = cleanQuery(raw).filterNot { it in SEARCH_SPACES }.lowercase()
     if (needle.length < SEARCH_MIN || text.isEmpty()) return emptyList()
+    val at = ArrayList<Int>(text.length) // 공백을 뺀 글의 n번째 글자가 원래 글의 몇 번째인지
+    val hay = buildString {
+        text.forEachIndexed { i, c -> if (c !in SEARCH_SPACES) { append(c.lowercaseChar()); at += i } }
+    }
     val out = mutableListOf<IntRange>()
     var from = 0
-    while (from <= text.length - needle.length) {
-        val i = text.indexOf(needle, from, ignoreCase = true)
+    while (from <= hay.length - needle.length) {
+        val i = hay.indexOf(needle, from)
         if (i < 0) break
-        out += i until i + needle.length
+        out += at[i]..at[i + needle.length - 1]
         from = i + needle.length
     }
     return out
