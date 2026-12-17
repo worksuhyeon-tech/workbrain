@@ -224,7 +224,9 @@ fun RecordDetailScreen(recordId: String, title: String, onBack: (() -> Unit)?, o
         val topic = KnowledgeRules.topicIndexOf(KnowledgeRules.group(knowledge), id) ?: return@LaunchedEffect
         view = "knowledge"
         flashId = id
-        listState.scrollToItem(KNOWLEDGE_FIRST_TOPIC_INDEX + topic)
+        // 첫 주제면 맨 위로: 주제 카드로 바로 내리면 목록 위 여백에 요약 줄이 반쯤 잘려 보인다(12/17 목업 비교).
+        // 둘째 주제부터는 앞 카드의 빈 아랫단만 여백에 걸쳐 글이 잘리지 않는다
+        listState.scrollToItem(if (topic == 0) 0 else KNOWLEDGE_FIRST_TOPIC_INDEX + topic)
     }
     // 칠한 뒤에는 비워, 줄이 화면 밖으로 나갔다 돌아올 때 다시 깜빡이지 않게
     LaunchedEffect(flashId) {
