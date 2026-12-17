@@ -82,8 +82,28 @@ export function inFilter(stage: RecordStage, f: RecordFilter): boolean {
   return stage === f
 }
 
-/** 기록 머리·목록에 쓰는 종류 이름(앱 RecordMetaPill) */
-export const CHANNEL_LABEL: Record<string, string> = { recording: '녹음', upload: '가져온 파일', 'call-share': '통화', 'text-import': '받아쓴 글', claude: 'Claude' }
+/**
+ * 기록이 어디서 왔나 이름(앱 RecordSource.label과 같음). 기록 머리·목록은 긴 이름, 프로젝트 기록 줄은 short.
+ * 다른 앱 '공유'(call-share)는 처음엔 통화 녹음용이었지만 음성 녹음 앱 공유도 같은 길로 들어온다.
+ * 그래서 종류가 통화일 때만 '통화'라 하고, 나머지는 가져온 파일로 본다(12/17 사용자 지적).
+ * 프로젝트 기록 줄의 Claude 업무 메모는 지금처럼 날짜만 둔다.
+ */
+export function sourceLabel(channel: string | null, kind: string | null, short = false): string | null {
+  switch (channel) {
+    case 'recording':
+      return '녹음'
+    case 'upload':
+      return short ? '파일' : '가져온 파일'
+    case 'call-share':
+      return kind === 'call' ? '통화' : short ? '파일' : '가져온 파일'
+    case 'text-import':
+      return '받아쓴 글'
+    case 'claude':
+      return short ? null : 'Claude'
+    default:
+      return null
+  }
+}
 
 /** 42분 · 1시간 47분 · 1시간 · 1분 미만(앱 durationText) */
 export function durationText(sec: number): string {

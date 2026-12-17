@@ -58,6 +58,7 @@ import com.workbrain.app.ui.TitleDialog
 import com.workbrain.app.ui.WbIcons
 import com.workbrain.app.record.AttendeesDialog
 import com.workbrain.app.record.RecentAttendees
+import com.workbrain.app.record.RecordSource
 import com.workbrain.app.record.RecordingSession
 import com.workbrain.app.record.RecordingStore
 import com.workbrain.app.record.TrashNotice
@@ -835,13 +836,7 @@ private fun CandidateTable(rows: List<ProposalRow>, row: @Composable (ProposalRo
 @Composable
 private fun RecordMetaPill(info: RecordInfoRow, localDurationSec: Int?, modifier: Modifier = Modifier) {
     val parts = if (info.fromClaude) listOf(KnowledgeRules.claudePill(info.occurredAt)) else listOfNotNull(
-        when (info.channel) {
-            "recording" -> "녹음"
-            "upload" -> "가져온 파일"
-            "call-share" -> "통화"
-            "text-import" -> "받아쓴 글"
-            else -> null
-        },
+        RecordSource.label(info.channel, info.recordKind),
         (info.durationSec ?: localDurationSec)?.let(::durationText),
         meetingTimeText(info.occurredAt ?: info.ingestedAt),
     )

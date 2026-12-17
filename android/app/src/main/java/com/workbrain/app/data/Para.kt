@@ -92,9 +92,9 @@ data class Place(val type: PlaceType, val id: String, val name: String)
 
 /**
  * 기록 한 건 요약: 트리 하위 기록·'관련 기록' 카드·기록 참조 자료·기록 고르기가 같이 쓴다.
- * at = 회의 시각(모르면 올린 시각), durationSec = 음성 길이(받아쓴 글은 없음)
+ * at = 회의 시각(모르면 올린 시각), durationSec = 음성 길이(받아쓴 글은 없음), kind = 기록 종류(공유 음성이 통화인지 가림)
  */
-data class RecordBrief(val id: String, val title: String, val at: String?, val channel: String?, val durationSec: Int?)
+data class RecordBrief(val id: String, val title: String, val at: String?, val channel: String?, val durationSec: Int?, val kind: String? = null)
 
 /** 프로젝트에 연결된 기록 하나(DEC-69, 0032 기록 전체 연결) */
 data class LinkedRecord(val projectId: String, val record: RecordBrief) {
@@ -109,14 +109,15 @@ data class LinkedRecord(val projectId: String, val record: RecordBrief) {
     val id: String,
     val title: String? = null,
     val channel: String? = null,
+    @SerialName("record_kind") val recordKind: String? = null,
     @SerialName("occurred_at") val occurredAt: String? = null,
     @SerialName("ingested_at") val ingestedAt: String? = null,
     @SerialName("audio_asset") val audio: JsonElement? = null,
 ) {
-    fun toBrief() = RecordBrief(id, title ?: "제목 없는 기록", occurredAt ?: ingestedAt, channel, durationOf(audio))
+    fun toBrief() = RecordBrief(id, title ?: "제목 없는 기록", occurredAt ?: ingestedAt, channel, durationOf(audio), recordKind)
 }
 
-private const val RECORD_BRIEF_COLUMNS = "id,title,channel,occurred_at,ingested_at,audio_asset(duration_sec)"
+private const val RECORD_BRIEF_COLUMNS = "id,title,channel,record_kind,occurred_at,ingested_at,audio_asset(duration_sec)"
 
 /**
  * 할 일 출처: 줄에 보이는 한 줄('AI 제안 승인 · 회의 이름 10/14'·'Claude 제안 승인 · 제목 12/8'·'Claude로 추가 · 12/8', DEC-123)과 그 기록.

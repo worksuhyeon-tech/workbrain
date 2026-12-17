@@ -35,7 +35,6 @@ import { cn } from '../lib/cn'
 import { ProcessRunner, useProcessing } from '../lib/processRunner'
 import type { Place } from '../rules/place'
 import {
-  CHANNEL_LABEL,
   CLASS_LABEL,
   clockText,
   decisionTaskEdit,
@@ -49,6 +48,7 @@ import {
   recipientsOf,
   snoozeActive,
   snoozeLabel,
+  sourceLabel,
   speakerTurns,
   suggestionNote,
   textsOf,
@@ -160,7 +160,7 @@ export function RecordDetailScreen() {
   const fromClaude = info.channel === 'claude'
   // Claude로 넣은 업무 메모는 대화한 날짜만 안다('Claude · 12/15')
   const metaParts = [
-    info.channel ? CHANNEL_LABEL[info.channel] : null,
+    sourceLabel(info.channel, info.record_kind),
     info.durationSec != null ? durationText(info.durationSec) : null,
     fromClaude ? mdOf(info.occurred_at) : meetingTimeText(info.occurred_at ?? info.ingested_at),
   ].filter(Boolean)
@@ -183,7 +183,7 @@ export function RecordDetailScreen() {
         </button>
         {metaParts.length > 0 && (
           <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-[13px] font-semibold text-body">
-            <span className="text-muted">{info.channel === 'text-import' || fromClaude ? <Icons.doc /> : info.channel === 'call-share' ? <Icons.phone /> : <Icons.mic />}</span>
+            <span className="text-muted">{info.channel === 'text-import' || fromClaude ? <Icons.doc /> : info.channel === 'call-share' && info.record_kind === 'call' ? <Icons.phone /> : <Icons.mic />}</span>
             {metaParts.join(' · ')}
           </span>
         )}

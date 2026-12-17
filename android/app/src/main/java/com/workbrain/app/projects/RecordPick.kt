@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.workbrain.app.data.Para
 import com.workbrain.app.data.RecordBrief
+import com.workbrain.app.record.RecordSource
 import com.workbrain.app.record.RecordingStore
 import com.workbrain.app.ui.Note
 import com.workbrain.app.ui.Wb
@@ -54,7 +55,7 @@ fun recordIcon(channel: String?): ImageVector = if (channel == "text-import") Wb
 /** 목업 '10/16 · 녹음 42분'. 받아쓴 글은 길이 없이 */
 fun recordMeta(r: RecordBrief): String = listOfNotNull(
     shortDay(r.at),
-    when (r.channel) { "recording" -> "녹음"; "upload" -> "파일"; "call-share" -> "통화"; "text-import" -> "받아쓴 글"; else -> null }
+    RecordSource.label(r.channel, r.kind, short = true)
         ?.let { kind -> r.durationSec?.let { "$kind ${maxOf(1, it / 60)}분" } ?: kind },
 ).joinToString(" · ")
 

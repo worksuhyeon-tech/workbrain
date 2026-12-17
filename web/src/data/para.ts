@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase'
 import type { Place, PlaceType } from '../rules/place'
+import { sourceLabel } from '../rules/records'
 import { loadSources, loadTasks } from './server'
 import { isDone, isSubtask, type AreaRow, type ProjectRow, type TaskRow, type TaskSource } from './types'
 
@@ -20,6 +21,8 @@ export interface RecordBrief {
   title: string
   at: string | null
   channel: string | null
+  /** meeting · call · memo · work — 공유 음성이 통화인지 가리는 데 씀 */
+  kind: string | null
   durationSec: number | null
 }
 
@@ -66,7 +69,7 @@ export interface StateVersionRow {
   created_at: string
 }
 
-const RECORD_BRIEF_COLUMNS = 'id,title,channel,occurred_at,ingested_at,audio_asset(duration_sec)'
+const RECORD_BRIEF_COLUMNS = 'id,title,channel,record_kind,occurred_at,ingested_at,audio_asset(duration_sec)'
 // 같은 칸 안은 이름순(사용자가 '01. …'처럼 번호로 순서를 정함, DEC-65). 한글 사전 순서
 const byName = new Intl.Collator('ko').compare
 
@@ -74,6 +77,7 @@ interface RecordBriefRow {
   id: string
   title: string | null
   channel: string | null
+  record_kind: string | null
   occurred_at: string | null
   ingested_at: string | null
   audio_asset: { duration_sec: number | null } | { duration_sec: number | null }[] | null
@@ -82,7 +86,7 @@ interface RecordBriefRow {
 function toBrief(r: RecordBriefRow): RecordBrief {
   // 기록당 음성은 하나라 PostgREST가 객체나 한 칸짜리 배열로 준다
   const audio = Array.isArray(r.audio_asset) ? r.audio_asset[0] : r.audio_asset
-  return { id: r.id, title: r.title ?? '제목 없는 기록', at: r.occurred_at ?? r.ingested_at, channel: r.channel, durationSec: audio?.duration_sec ?? null }
+  return { id: r.id, title: r.title ?? '제목 없는 기록', at: r.occurred_at ?? r.ingested_at, channel: r.channel, kind: r.record_kind, durationSec: audio?.duration_sec ?? null }
 }
 
 // 스키마 타입을 만들어 두지 않아 라이브러리가 연결 표(source_record 등)를 배열로 짐작한다 — 모양은 여기서 정한 대로 받는다
@@ -208,13 +212,11 @@ export function stateLabel(status: string): string {
   return status === 'paused' ? '멈춤' : status === 'done' ? '완료' : '진행 중'
 }
 
-const CHANNEL: Record<string, string> = { recording: '녹음', upload: '파일', 'call-share': '통화', 'text-import': '받아쓴 글' }
-
 /** 기록 한 줄 덧말(앱 RecordPick.recordMeta): 'M/D · 녹음 42분' / '통화' / '받아쓴 글' */
 export function recordMeta(r: RecordBrief): string {
   const day = r.at ? new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' }).formatToParts(new Date(r.at)) : null
   const md = day ? `${day.find((p) => p.type === 'month')?.value}/${day.find((p) => p.type === 'day')?.value}` : null
-  const kind = r.channel ? CHANNEL[r.channel] : undefined
+  const kind = sourceLabel(r.channel, r.kind, true)
   const what = kind ? (r.durationSec ? `${kind} ${Math.max(1, Math.floor(r.durationSec / 60))}분` : kind) : null
   return [md, what].filter(Boolean).join(' · ')
 }

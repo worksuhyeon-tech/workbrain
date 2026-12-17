@@ -23,6 +23,7 @@ import {
   meetingTimeText,
   recordProjectIds,
   recordStage,
+  sourceLabel,
   speakerTurns,
   stageChip,
   stageNote,
@@ -87,6 +88,18 @@ describe('날짜·길이 글자', () => {
     expect(durationText(3600 + 47 * 60 + 5)).toBe('1시간 47분')
     expect(durationText(7200)).toBe('2시간')
     expect(durationText(30)).toBe('1분 미만')
+  })
+
+  it('어디서 왔나: 공유 음성은 종류가 통화일 때만 통화(12/17)', () => {
+    expect(sourceLabel('call-share', 'call')).toBe('통화')
+    expect(sourceLabel('call-share', 'work')).toBe('가져온 파일')
+    expect(sourceLabel('call-share', 'meeting', true)).toBe('파일')
+    expect(sourceLabel('call-share', null)).toBe('가져온 파일')
+    expect(sourceLabel('recording', 'call')).toBe('녹음')
+    expect(sourceLabel('upload', 'work', true)).toBe('파일')
+    expect(sourceLabel('claude', 'work')).toBe('Claude')
+    expect(sourceLabel('claude', 'work', true)).toBeNull()
+    expect(sourceLabel(null, null)).toBeNull()
   })
 
   it('서울 날짜 묶음, 최신 먼저, 시각 없는 기록은 끝', () => {
