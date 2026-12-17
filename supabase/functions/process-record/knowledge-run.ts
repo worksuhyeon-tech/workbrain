@@ -17,11 +17,11 @@ export type KnowledgeSource = {
 
 /**
  * 이 전사 버전으로 지식 정리를 이미 마쳤는지(줄이 0개였어도 마친 것). 뽑기만 실패해 단계가 다시 돌 때
- * 지식 정리를 또 부르지 않게 한다
+ * 지식 정리를 또 부르지 않게 한다. 지시문 판이 바뀌어도(knowledge-v2 → v3) 이미 마친 전사에 줄이 두 번 쌓이지 않게 판은 가리지 않는다
  */
 async function alreadyDone(db: SupabaseClient, uid: string, tvId: string): Promise<boolean> {
   const { data } = await db.from("analysis_run").select("id").eq("owner_id", uid).eq("input_transcript_version_id", tvId)
-    .eq("prompt_version", KNOWLEDGE_PROMPT_VERSION).eq("status", "done").limit(1);
+    .like("prompt_version", "knowledge-%").eq("status", "done").limit(1);
   return (data ?? []).length > 0;
 }
 

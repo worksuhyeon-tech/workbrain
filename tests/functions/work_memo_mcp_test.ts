@@ -56,3 +56,12 @@ Deno.test("찾기 글: 날짜·기록 제목·주제·줄·근거, 없으면 못
   assertEquals(memoFindText([], "'없는 말'"), "'없는 말' 업무 메모를 찾지 못했어요.");
   assertStringIncludes(memoFindText(Array.from({ length: 30 }, () => one), "'알림'"), "30줄(더 있을 수 있어요");
 });
+
+Deno.test("저장 검사: 고객 이름·번호는 제목·주제·줄·근거에서 가린다(DEC-129, 가짜 이름·번호)", () => {
+  const r = checkWorkMemo({
+    title: "김가명 고객 건 협의",
+    customers: [["김가명"]],
+    topics: [{ title: "김가명 연락처", lines: [line("고객 김가명 번호는 메모 칸에", "김가명 고객님 번호 010-9876-5432요")] }],
+  }, TODAY);
+  assertEquals(r, { ok: true, title: "홍길동 고객 건 협의", date: TODAY, topics: [{ title: "홍길동 연락처", lines: [{ text: "고객 홍길동 번호는 메모 칸에", quote: "홍길동 고객님 번호 [전화번호]요" }] }] });
+});

@@ -76,3 +76,22 @@ Deno.test("검증: 주제 8개·줄 10개·줄 200자·주제 40자에서 자르
   assertEquals(cleanKnowledge({ topics: "x" }, segments), []);
   assertEquals(cleanKnowledge({ topics: [{ title: "주제", lines: "x" }] }, segments), []);
 });
+
+Deno.test("검증: 고객 이름·번호는 주제·줄·근거 문장에서 가린다(DEC-129, 가짜 이름·번호)", () => {
+  const talk: Segment[] = [
+    { idx: 0, text: "실소유자는 김가명 고객님이고 번호는 010 9 876 543이에요", speaker: "개발 담당" },
+    { idx: 1, text: "소유자 연락처는 바꾸지 않고 메모 칸에 넣어 주세요" },
+  ];
+  const out = cleanKnowledge({
+    customers: [["김가명", "010 9 876 543"]],
+    topics: [{ title: "김가명 건 연락처", lines: [
+      { text: "실소유자 김가명 연락처는 메모 칸에 넣음", segments: [0, 1] },
+    ] }],
+  }, talk);
+  assertEquals(out[0].title, "홍길동 건 연락처");
+  assertEquals(out[0].lines[0].text, "실소유자 홍길동 연락처는 메모 칸에 넣음");
+  assertEquals(out[0].lines[0].quote, "실소유자는 홍길동 고객님이고 번호는 [전화번호]이에요 소유자 연락처는 바꾸지 않고 메모 칸에 넣어 주세요");
+  // 고객 목록이 없어도 휴대폰 번호 모양은 가린다
+  assertEquals(cleanKnowledge({ topics: [{ title: "연락처", lines: [{ text: "번호 확인", segments: [0] }] }] }, talk)[0].lines[0].quote,
+    "실소유자는 김가명 고객님이고 번호는 [전화번호]이에요");
+});

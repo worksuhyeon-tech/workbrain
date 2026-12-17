@@ -1,4 +1,5 @@
 // Claude 커넥터 업무 메모 도구(FR-35, DEC-126, Design §3.26·§4.8.2) — 입력 검사·돌려줄 글. 서버 검사(0051)와 같은 한도로 먼저 걸러 Claude에게 무엇이 틀렸는지 알린다
+import { customerMasker } from "./customer-mask.ts";
 import { mdText } from "./mcp.ts";
 
 export const MEMO_TITLE_MAX = 100;
@@ -15,15 +16,21 @@ export interface WorkMemoInput {
   title: string;
   date?: string;
   topics: { title: string; lines: { text: string; quote: string }[] }[];
+  /** 고객마다 이름·번호 한 묶음(받아쓴 그대로), 처음 나온 순서 = 가명 순서 — 저장하지 않고 가리는 데만 쓴다(DEC-129) */
+  customers?: (string[] | string)[];
 }
 
 export type CheckedMemo =
   | { ok: true; title: string; date: string; topics: { title: string; lines: { text: string; quote: string }[] }[] }
   | { ok: false; message: string };
 
-/** 저장 전 검사. 날짜를 비우면 오늘(한국), 오늘 뒤 날짜는 받지 않는다(서버와 같음) */
+/**
+ * 저장 전 검사. 날짜를 비우면 오늘(한국), 오늘 뒤 날짜는 받지 않는다(서버와 같음).
+ * 제목·주제 이름·줄·근거 문장의 고객 개인정보는 가린 뒤 검사한다(DEC-129, 가리면 글이 줄기만 한다)
+ */
 export function checkWorkMemo(input: WorkMemoInput, today: string): CheckedMemo {
-  const title = input.title?.trim() ?? "";
+  const mask = customerMasker(input.customers);
+  const title = mask(input.title?.trim() ?? "");
   if (!title || title.length > MEMO_TITLE_MAX) return { ok: false, message: `title(제목)은 1~${MEMO_TITLE_MAX}자예요(지금 ${title.length}자).` };
   const date = input.date?.trim() || today;
   if (!DATE.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`)) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) {
@@ -34,14 +41,14 @@ export function checkWorkMemo(input: WorkMemoInput, today: string): CheckedMemo 
   if (topics.length < 1 || topics.length > MEMO_TOPICS_MAX) return { ok: false, message: `주제는 1~${MEMO_TOPICS_MAX}개예요(지금 ${topics.length}개).` };
   const out: { title: string; lines: { text: string; quote: string }[] }[] = [];
   for (const [i, t] of topics.entries()) {
-    const name = t?.title?.trim() ?? "";
+    const name = mask(t?.title?.trim() ?? "");
     if (!name || name.length > MEMO_TOPIC_MAX) return { ok: false, message: `${i + 1}번째 주제 이름은 1~${MEMO_TOPIC_MAX}자예요.` };
     const lines = Array.isArray(t.lines) ? t.lines : [];
     if (lines.length < 1 || lines.length > MEMO_LINES_MAX) return { ok: false, message: `주제 '${name}'의 줄은 1~${MEMO_LINES_MAX}개예요(지금 ${lines.length}개).` };
     const kept: { text: string; quote: string }[] = [];
     for (const [j, l] of lines.entries()) {
-      const text = l?.text?.trim() ?? "";
-      const quote = l?.quote?.trim() ?? "";
+      const text = mask(l?.text?.trim() ?? "");
+      const quote = mask(l?.quote?.trim() ?? "");
       if (!text || text.length > MEMO_TEXT_MAX) return { ok: false, message: `주제 '${name}' ${j + 1}번째 줄 글은 1~${MEMO_TEXT_MAX}자예요.` };
       // 근거 없는 줄은 만들지 않는다(앱 길 cleanKnowledge와 같은 원칙)
       if (!quote || quote.length > MEMO_TEXT_MAX) return { ok: false, message: `주제 '${name}' ${j + 1}번째 줄에 근거 문장(대화의 실제 문장, 1~${MEMO_TEXT_MAX}자)을 주세요.` };
