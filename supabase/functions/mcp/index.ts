@@ -394,7 +394,8 @@ function buildServer(db: SupabaseClient): McpServer {
   server.registerTool("find_work_memo", {
     title: "업무 메모 찾기",
     description: "WorkBrain 업무 메모(업무 대화에서 정리한 지식 줄)를 글자로 찾는다. 줄 글·주제·기록 제목에서 찾고, 줄마다 근거 문장(대화의 실제 문장)을 붙여 30줄까지 돌려준다. " +
-      "회의록·결정·할 일은 찾지 않는다(할 일은 find_tasks). 근거 문장을 함께 보여 주면 사용자가 바로 확인할 수 있다.",
+      "회의록·결정·할 일은 찾지 않는다(할 일은 find_tasks). 근거 문장을 함께 보여 주면 사용자가 바로 확인할 수 있다. " +
+      "찾은 줄이 없으면 '업무 메모에 없음'이라고 먼저 말하고 짐작으로 채우지 않는다. 같은 일에 날짜가 다른 말이 있으면 최신 줄을 앞에 두고, 옛 줄은 '전에는 …(날짜)'로 알린다.",
     inputSchema: {
       query: z.string().describe("찾을 글자(2~100자)"),
       place: z.string().optional().describe("프로젝트 이름(list_places)으로 좁히기"),
