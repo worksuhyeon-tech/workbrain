@@ -10,11 +10,18 @@ const MOBILE = /(?<!\d)01[016789](?:[\s.-]*\d){7,8}(?!\d)/g;
 // 번호판 가운데 글자만 받아 '20분 1234' 같은 말을 차량번호로 잘못 가리지 않는다
 const PLATE = /(?<!\d)\d{2,3}\s?[가나다라마거너더러머버서어저고노도로모보소오조구누두루무부수우주아바사자배하허호]\s?\d{4}(?!\d)/g;
 
-/** 고객 가명: 대화에 처음 나온 고객부터 차례로(사용자 결정 12/17). 넷째부터는 '고객' */
+/** 고객 가명: 대화에 처음 나온 고객부터 차례로(사용자 결정 12/17). 넷째부터는 아래 성씨 + '00' */
 export const CUSTOMER_ALIASES = ["홍길동", "김삼성", "나화재"] as const;
-export const MASK = { otherCustomer: "고객", phone: "[전화번호]", rrn: "[주민번호]", plate: "[차량번호]" } as const;
+const SURNAMES = ["김", "이", "박", "최", "정", "강", "조", "윤", "장", "임"] as const;
+export const MASK = { phone: "[전화번호]", rrn: "[주민번호]", plate: "[차량번호]" } as const;
 
-const aliasOf = (index: number): string => CUSTOMER_ALIASES[index] ?? MASK.otherCustomer;
+/** n번째(0부터) 고객의 가명: 홍길동·김삼성·나화재 → 김00·이00 … 임00 → 김01·이01 …(고객이 많아도 겹치지 않게) */
+function aliasOf(index: number): string {
+  if (index < CUSTOMER_ALIASES.length) return CUSTOMER_ALIASES[index];
+  const k = index - CUSTOMER_ALIASES.length;
+  return SURNAMES[k % SURNAMES.length] + String(Math.floor(k / SURNAMES.length)).padStart(2, "0");
+}
+// '김00' 같은 가명은 숫자가 섞여 listedRule이 이름으로 보지 않으므로, 여기서는 글자 가명만 건너뛰면 된다
 const isAlias = (s: string) => (CUSTOMER_ALIASES as readonly string[]).includes(s);
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

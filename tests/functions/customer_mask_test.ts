@@ -11,8 +11,12 @@ Deno.test("고객 이름 → 처음 나온 순서대로 가명, 호칭은 그대
   assertEquals(mask("이가상님이 김가명 차를 받았어요"), "김삼성님이 홍길동 차를 받았어요");
 });
 
-Deno.test("넷째 고객부터 '고객', 예전 형식(글 목록)도 받음, 긴 이름부터 바꿈, 목록의 가명은 건너뜀", () => {
-  assertEquals(customerMasker([["가나다"], ["라마바"], ["사아자"], ["차카타"]])("가나다·라마바·사아자·차카타"), "홍길동·김삼성·나화재·고객");
+Deno.test("넷째 고객부터 김00·이00 …, 예전 형식(글 목록)도 받음, 긴 이름부터 바꿈, 목록의 가명은 건너뜀", () => {
+  // 가돌·까돌·나돌 … 짜돌(14명, 서로 겹치지 않는 가짜 이름)
+  const names = Array.from({ length: 14 }, (_, i) => String.fromCharCode(0xAC00 + i * 588) + "돌");
+  assertEquals(customerMasker(names.map((n) => [n]))(names.join("·")),
+    "홍길동·김삼성·나화재·김00·이00·박00·최00·정00·강00·조00·윤00·장00·임00·김01");
+  assertEquals(customerMasker([["가돌"], ["나돌"], ["다돌"], ["김00", "라돌"]])("라돌 김00"), "김00 김00");
   assertEquals(customerMasker(["김가명", "010 9 876 543"])("김가명 010-9876-543"), "홍길동 [전화번호]");
   assertEquals(customerMasker([["가명", "김가명"]])("김가명 씨, 가명 씨"), "홍길동 씨, 홍길동 씨");
   assertEquals(customerMasker([["홍길동"], ["김가명"]])("홍길동과 김가명"), "홍길동과 김삼성");
