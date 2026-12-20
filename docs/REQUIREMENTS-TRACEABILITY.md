@@ -26,16 +26,16 @@
 | FR-16 | 운영 비용·사용량·예산 대기 | P1 | CostLedger/BudgetReservation | S09 | TC-14 |
 | FR-17 | 비식별화·외부 AI 전송 동의(업로드 전 저장 허용은 DEC-106으로 폐지) | P1 | ConsentGrant/TranscriptVersion | S01/S04/S05/S09 | TC-06/TC-15 |
 | FR-18 | 결정·요구·이슈·일정·위험 수명 관리(1단계 결정·미결, DEC-125) | P2 | Decision/Requirement/Issue | S03/S06 확장 | TC-18 |
-| FR-19 | 의미 검색·근거·프로젝트 간 비교 | P2/P3 | KnowledgeItem/SearchChunk | S08 확장 | TC-18/TC-19 |
-| FR-20 | AI 우선순위·브리핑·업무 부담 | P2 | KnowledgeItem/Task/Issue | S02 확장 | TC-18 |
+| FR-19 | 의미 검색·근거·프로젝트 간 비교 | P2/P3(DEC-131: 만들지 않음) | KnowledgeItem/SearchChunk | S08 확장 | TC-18/TC-19 |
+| FR-20 | AI 우선순위·브리핑·업무 부담 | P2(DEC-131: 만들지 않음) | KnowledgeItem/Task/Issue | S02 확장 | TC-18 |
 | FR-21 | REST·Claude MCP 커넥터(읽기 + 할 일 넣기, DEC-116) | P1 뒤 다음 후보 | ExternalConnection/AccessAudit | S09 확장 | TC-19 |
-| FR-22 | 회의록 이메일·수신 주소 설정 | P1 본인 발송 / P4 확장 | MeetingVersion/MailDispatch/Settings(mail_recipients) | S05/S09 | TC-24 / TC-20 |
+| FR-22 | 회의록 이메일·수신 주소 설정 | P1 본인 발송 / P4 확장(DEC-131: 만들지 않음) | MeetingVersion/MailDispatch/Settings(mail_recipients) | S05/S09 | TC-24 / TC-20 |
 | FR-23a | 하위 할 일(DEC-101, Design §3.15) | P1.5 | Task(parent_id, 0040) | S02 '상위 › 하위'·S03 상위 줄 ⤷ n/m 펼치기·할 일 수정 서랍 '하위 할 일'·하위 서랍 [하위 할 일 삭제](⑦) | DB dec101_subtasks.sql(서버 반영 전·후 13/13), 앱 SubtaskTest, deno work_plan_test, Fold8 실기기(11/12) |
 | FR-23 | 반복·태그·고급 필터 | P4 | Task 확장 | S07 확장 | TC-21 |
 | FR-24 | 알림·캘린더·Google 동기화 | P1.5 오늘 마감 알림(DEC-119, 9시·1시 요약 — Design §3.24) / P4 | 외부 일정 매핑 추가 | S02/S07(보기 전환 자리 P1)/S09 확장 | TC-20/TC-21 |
 | FR-25a | 집중 세션·체크포인트 | P1.5(DEC-119: 비서 집중으로 대신) | FocusSession/Checkpoint | S02(지금 하는 일) | P1.5 TC(미정) |
 | FR-25b | 매트릭스·습관·업무 통계 | P4 | 매트릭스는 Task.priority·기한으로 계산(추가 없음), 습관 기록 추가 | S07 보기 전환(매트릭스), 나머지 P4 별도 화면 | TC-21 |
-| FR-26 | 화자 분리 검토 | P2 선택 | TranscriptVersion 화자 매핑 | S05 확장 | TC-18 |
+| FR-26 | 화자 분리 검토 | P2 선택(DEC-131: 만들지 않음) | TranscriptVersion 화자 매핑 | S05 확장 | TC-18 |
 | FR-27 | 복수 사용자·프로젝트 공유 권한 | P1 격리/P5 공유 | User/멤버십 추가 | S09 확장 | TC-01/TC-22 |
 | FR-28 | 검토 미루기·리마인드 | P1 미룸 / P1.5 계속 보관 / P4 알림 | ChangeProposal(snoozedUntil, P1.5 날짜 없음 허용) | S06 | TC-08/TC-23 |
 | FR-29 | 회의록 Word 다운로드 | P1 | MeetingVersion(document) | S05 | TC-24 |
