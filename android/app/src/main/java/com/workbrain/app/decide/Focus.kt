@@ -244,7 +244,7 @@ object FocusNotify {
         if (!canNotify(context)) return
         ensureChannel(context)
         val b = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_wb)
             .setContentText(s.piece?.let { "${s.title} › $it" } ?: s.title)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -264,7 +264,7 @@ object FocusNotify {
         if (!canNotify(context)) return
         ReminderReceiver.ensureChannel(context)
         val b = NotificationCompat.Builder(context, ReminderReceiver.CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_wb)
             .setContentTitle("${s.clock.segMin}분 해냈어요!")
             .setContentText("하던 거 마저 해도 돼요 · 시간은 계속 재요")
             .setPriority(NotificationCompat.PRIORITY_HIGH)

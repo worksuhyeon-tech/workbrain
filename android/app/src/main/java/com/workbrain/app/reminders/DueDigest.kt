@@ -121,7 +121,7 @@ object DueDigest {
         lines.take(DUE_DIGEST_MAX_LINES).forEach(style::addLine)
         if (lines.size > DUE_DIGEST_MAX_LINES) style.setSummaryText("외 ${lines.size - DUE_DIGEST_MAX_LINES}개")
         val n = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_wb)
             .setContentTitle(digestTitle(lines.size))
             .setContentText(lines.joinToString(" · "))
             .setStyle(style)

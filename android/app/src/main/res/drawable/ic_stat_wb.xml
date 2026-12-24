@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  상태바·알림용 작은 아이콘(앱 아이콘과 같은 마이크 + 파형).
+  흰색 한 가지로만 그린다: 하늘색이 섞이면 '색 있는 아이콘'으로 보고 시계 색에 맞춰 칠해 주지 않아 밝은 상태바에서 안 보인다.
+  앱 아이콘 그림은 둘레 여백이 커서 작게 나오므로 여백을 줄이고 선을 굵게 했다
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="68" android:viewportHeight="68">
+    <group android:translateX="-20" android:translateY="-20.5">
+        <path android:fillColor="#FFFFFF"
+            android:pathData="M54,27a10,10 0,0 1,10 10v17a10,10 0,0 1,-20 0V37a10,10 0,0 1,10 -10z" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="5.5" android:strokeLineCap="round"
+            android:pathData="M36.5,53a17.5,17.5 0,0 0,35 0M54,70.5v9M45,79.5h18" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="5.5" android:strokeLineCap="round"
+            android:pathData="M25,42v13M83,42v13" />
+    </group>
+</vector>

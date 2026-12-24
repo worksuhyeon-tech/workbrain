@@ -105,7 +105,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
             val b = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setSmallIcon(R.drawable.ic_stat_wb)
                 .setContentTitle(p.title)
                 .setContentText(if (failed) "완료하지 못했어요 · 앱에서 다시 해 주세요" else p.text)
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
